@@ -1,4 +1,4 @@
-/* IKAN Sales & Employee Management System — 4-Portal Router & Application Shell */
+/* IKAN Sales & Employee Management System — 4-Portal Router & Sleek Executive Shell (v4) */
 (function (global) {
   'use strict';
 
@@ -15,6 +15,9 @@
     selectedYear: '2026',
     salesPeriod: 'Full year',
     selectedPerson: 'adil',
+    dashRep: 'adil',
+    dashGraphMetric: 'sales',
+    chatRep: 'adil',
     salesEmp: 'adil',
     profileRange: 'Daily',
     profileDate: D.todayIso(),
@@ -34,48 +37,63 @@
     return 'overview';
   }
 
-  function getNavItems(user) {
+  function getNavSections(user) {
     const st = D.getState();
     const pendLeave = st.leaveRequests.filter(r => r.status === 'Pending').length;
     const openTasks = st.tasks.filter(t => !['Completed', 'Cancelled'].includes(t.status) && (user.role !== 'salesperson' || t.salespersonId === user.id)).length;
 
     if (D.PORTAL_MODE === 'accounts' || user.role === 'accounts') {
       return [
-        { id: 'accounts', label: 'Excel Sales Upload' },
-        { id: 'sales', label: 'Sales Performance' }
+        { section: 'ACCOUNTS', items: [{ id: 'accounts', label: 'Excel Sales Upload' }, { id: 'sales', label: 'Sales Performance' }] }
       ];
     }
 
     if (user.role === 'salesperson') {
       return [
-        { id: 'home', label: 'Home' },
-        { id: 'attendance', label: 'My Attendance' },
-        { id: 'meetings', label: 'My Meetings' },
-        { id: 'visits', label: 'My Visit Reports' },
-        { id: 'sales', label: 'My Sales Performance' },
-        { id: 'tasks', label: 'My Tasks', badge: openTasks || '' },
-        { id: 'leave', label: 'Leave & Vacation' }
+        { section: 'DAILY WORK', items: [
+          { id: 'home', label: 'Home' },
+          { id: 'meetings', label: 'My Meetings' },
+          { id: 'attendance', label: 'My Attendance' },
+          { id: 'leave', label: 'Leave & Vacation' }
+        ]},
+        { section: 'FIELD & SALES', items: [
+          { id: 'products', label: 'Products & TDS' },
+          { id: 'chat', label: 'My Chat' },
+          { id: 'visits', label: 'My Visit Reports' },
+          { id: 'sales', label: 'My Sales Performance' },
+          { id: 'tasks', label: 'My Tasks', badge: openTasks || '' }
+        ]}
       ];
     }
 
-    // Management Sidebar (Section 44)
-    const items = [
-      { id: 'overview', label: 'Overview' },
-      { id: 'profiles', label: 'Employee Profiles' },
-      { id: 'live', label: 'Live Tracking' },
-      { id: 'attendance', label: 'Attendance' },
-      { id: 'trips', label: 'Field Trips' },
-      { id: 'visits', label: 'Visit Reports' },
-      { id: 'customers', label: 'Customer Database' },
-      { id: 'sales', label: 'Sales Performance' },
-      { id: 'leave', label: 'Leave & Vacation', badge: pendLeave || '' },
-      { id: 'tasks', label: 'Task Management', badge: openTasks || '' },
-      { id: 'reviews', label: 'Sales Meeting Review' },
-      { id: 'accounts', label: 'Accounts Upload History' },
-      { id: 'tv', label: 'Office TV Display' }
+    // Management Executive Sidebar (Clean grouped sections!)
+    const sections = [
+      { section: 'CONTROL ROOM', items: [
+        { id: 'overview', label: 'Dashboard' },
+        { id: 'live', label: 'Live Tracking' },
+        { id: 'profiles', label: 'Employee Profiles' },
+        { id: 'visits', label: 'Visit Reports' },
+        { id: 'sales', label: 'Sales Performance' }
+      ]},
+      { section: 'OPERATIONS', items: [
+        { id: 'attendance', label: 'Attendance' },
+        { id: 'trips', label: 'Field Trips' },
+        { id: 'customers', label: 'Customer Database' },
+        { id: 'leave', label: 'Leave & Vacation', badge: pendLeave || '' },
+        { id: 'tasks', label: 'Task Management', badge: openTasks || '' },
+        { id: 'reviews', label: 'Sales Meeting Review' }
+      ]},
+      { section: 'TOOLS & CHAT', items: [
+        { id: 'products', label: 'Products & TDS' },
+        { id: 'chat', label: 'Individual Chats' },
+        { id: 'accounts', label: 'Accounts Upload History' },
+        { id: 'tv', label: 'Office TV Display' }
+      ]}
     ];
-    if (user.role === 'admin') items.push({ id: 'settings', label: 'Settings' });
-    return items;
+    if (user.role === 'admin') {
+      sections.push({ section: 'ADMIN', items: [{ id: 'settings', label: 'Settings' }] });
+    }
+    return sections;
   }
 
   function renderPageBody() {
@@ -95,6 +113,8 @@
       case 'sales': return M.renderSalesPerformance(CTX);
       case 'tasks': return M.renderTasksView(CTX);
       case 'reviews': return M.renderSalesMeetingReview(CTX);
+      case 'products': return M.renderProductsLibrary(CTX);
+      case 'chat': return M.renderIndividualChats(CTX);
       case 'settings': return M.renderAdminSettings(CTX);
       default: return u.role === 'salesperson' ? S.renderSalesHome(CTX) : M.renderMgmtOverview(CTX);
     }
@@ -113,7 +133,6 @@
 
     if (!CTX.page) CTX.page = defaultPageFor(CTX.user);
 
-    // Full-bleed auto-scaling wide-screen Office TV mode (no sidebar/topbar clutter)
     if (CTX.page === 'tv') {
       root.innerHTML = M.renderTvDisplay(CTX) + `<dialog id="ikan-modal"></dialog>`;
       return;
@@ -122,8 +141,9 @@
     M.stopTvTimers();
     if (CTX.user.role === 'salesperson') S.ensureAutoGps();
 
-    const nav = getNavItems(CTX.user);
-    const activeNav = nav.find(n => n.id === CTX.page) || nav[0];
+    const sections = getNavSections(CTX.user);
+    const flatNav = sections.flatMap(s => s.items);
+    const activeNav = flatNav.find(n => n.id === CTX.page) || flatNav[0];
     const alerts = D.getSmartAlerts(CTX.user, S.getLiveGps());
     const st = D.getState();
     const portalTitle = {
@@ -135,11 +155,40 @@
 
     root.innerHTML = `
       <div class="app-shell">
+        <aside class="sidebar ${CTX.mobileMenu ? 'open' : ''}">
+          <div class="sidebar-head">
+            <div class="logo-box" style="padding:5px 9px">${S.logoHtml(22)}</div>
+            <div style="min-width:0">
+              <strong style="display:block;color:#fff;font-size:14px">${D.esc(portalTitle)}</strong>
+              <small style="color:#86a6c7;font-size:11px">IKAN Workspace</small>
+            </div>
+          </div>
+
+          <nav class="sidebar-nav" aria-label="Workspace navigation">
+            ${sections.map(sec => `
+              <div class="sidebar-section">${D.esc(sec.section)}</div>
+              ${sec.items.map(it => `
+                <button type="button" class="nav-item ${CTX.page === it.id ? 'active' : ''}" onclick="IKAN_APP.nav('${it.id}')">
+                  <span>${D.esc(it.label)}</span>
+                  ${it.badge ? `<span class="nav-badge">${it.badge}</span>` : ''}
+                </button>
+              `).join('')}
+            `).join('')}
+          </nav>
+
+          <div class="sidebar-profile">
+            ${CTX.user.role === 'salesperson' ? S.avatarHtml(CTX.user.id, 'avatar-sm') : `<span class="avatar-initials" style="width:34px;height:34px;font-size:12px">${D.esc((CTX.user.name || 'IK').slice(0, 2).toUpperCase())}</span>`}
+            <div style="min-width:0">
+              <strong style="display:block;font-size:13px">${D.esc(CTX.user.name)}</strong>
+              <small style="display:block;overflow:hidden;text-overflow:ellipsis">${D.esc(CTX.user.title || CTX.user.department || 'Authorized User')}</small>
+            </div>
+          </div>
+        </aside>
+
         <header class="topbar">
           <div class="topbar-brand">
             <button type="button" class="topbar-btn mobile-menu-btn" onclick="IKAN_APP.toggleMenu()" aria-label="Toggle Menu">☰</button>
-            <div class="logo-box" style="padding:4px 8px">${S.logoHtml(22)}</div>
-            <span class="topbar-title">${D.esc(portalTitle)}</span>
+            <span class="topbar-title">${D.esc(activeNav ? activeNav.label : portalTitle)}</span>
           </div>
           <div class="topbar-meta">
             <span class="topbar-pill hide-mobile">${st.settings.appsScriptUrl ? (st.syncPending ? 'Offline (Sync Queued)' : 'Cloud Synced' + (st.lastSyncAt ? ' · ' + D.esc(st.lastSyncAt) : '')) : 'Local Mode'}</span>
@@ -148,34 +197,10 @@
           </div>
         </header>
 
-        <aside class="sidebar ${CTX.mobileMenu ? 'open' : ''}">
-          <div class="sidebar-profile">
-            ${CTX.user.role === 'salesperson' ? S.avatarHtml(CTX.user.id, 'avatar') : `<span class="avatar-initials">${D.esc((CTX.user.name || 'IK').slice(0, 2).toUpperCase())}</span>`}
-            <div style="min-width:0">
-              <strong style="display:block;font-size:14px">${D.esc(CTX.user.name)}</strong>
-              <small style="display:block;overflow:hidden;text-overflow:ellipsis">${D.esc(CTX.user.title || CTX.user.department || 'Authorized User')}</small>
-            </div>
-          </div>
-
-          <nav class="sidebar-nav" aria-label="Workspace navigation">
-            ${nav.map(it => `
-              <button type="button" class="nav-item ${CTX.page === it.id ? 'active' : ''}" onclick="IKAN_APP.nav('${it.id}')">
-                <span>${D.esc(it.label)}</span>
-                ${it.badge ? `<span class="nav-badge">${it.badge}</span>` : ''}
-              </button>
-            `).join('')}
-          </nav>
-
-          <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted)">
-            <div>IKAN · UAE Time</div>
-            <div>${D.fmtDate(D.todayIso())}</div>
-          </div>
-        </aside>
-
         <main class="main-area" onclick="if(window.innerWidth<=960 && IKAN_APP.isMenuOpen()) IKAN_APP.toggleMenu(false)">
           <div class="page-header between">
             <div>
-              <div class="page-crumb">${D.esc(portalTitle)} / ${D.fmtDate(D.todayIso())}</div>
+              <div class="page-crumb">${D.esc(portalTitle)} · ${D.fmtDate(D.todayIso())}</div>
               <h1>${D.esc(activeNav ? activeNav.label : 'Dashboard')}</h1>
             </div>
           </div>
@@ -184,6 +209,9 @@
       </div>
       <dialog id="ikan-modal"></dialog>
     `;
+
+    // Initialize interactive Leaflet street maps after DOM mounts
+    if (M.mountLeafletMaps) M.mountLeafletMaps();
   }
 
   function handleLogin(e) {

@@ -55,15 +55,89 @@
       mapPins.push({ lat: v.latitude, lng: v.longitude, label: v.salespersonName + ': ' + v.companyName, color: '#2563eb' });
     });
 
+    const focusId = ctx.dashRep && activeEmps.some(e => e.id === ctx.dashRep) ? ctx.dashRep : activeEmps[0].id;
+    const focusSnap = empSnapshots.find(x => x.emp.id === focusId) || empSnapshots[0];
+    const gMetric = ctx.dashGraphMetric || 'sales';
+    const maxSales = Math.max(1, ...empSnapshots.map(x => Number(x.sales.totalTarget || x.sales.totalActual || 1)));
+    const maxVisits = Math.max(1, ...empSnapshots.map(x => st.visits.filter(v => v.salespersonId === x.emp.id).length));
+
     return `
-      <!-- Top Status Summary Strip (Section 37) -->
-      <div class="grid-6 mb-16">
-        <div class="kpi-card"><span class="kpi-label">Active Team</span><span class="kpi-val">${activeEmps.length}</span><span class="kpi-sub">${onDuty} on duty · ${completed} done</span></div>
-        <div class="kpi-card"><span class="kpi-label">In Office / Field</span><span class="kpi-val" style="color:var(--green-700)">${inOffice} / ${inField}</span><span class="kpi-sub">${todayTrips} field trip(s) today</span></div>
-        <div class="kpi-card"><span class="kpi-label">Leave / Not In</span><span class="kpi-val">${onLeave} / ${notIn}</span><span class="kpi-sub">${offline} offline · ${gpsOff} GPS off</span></div>
-        <div class="kpi-card"><span class="kpi-label">Visits Today</span><span class="kpi-val">${todayVisits.length}</span><span class="kpi-sub">${todayPhysical} physical · ${pendingReports} draft(s)</span></div>
-        <div class="kpi-card"><span class="kpi-label">Pending Actions</span><span class="kpi-val" style="color:${pendingLeave + pendingTasks > 0 ? 'var(--red-600)' : 'var(--navy-900)'}">${pendingLeave + pendingTasks}</span><span class="kpi-sub">${pendingLeave} leave · ${pendingTasks} tasks</span></div>
-        <div class="kpi-card"><span class="kpi-label">Team Sales (${yr})</span><span class="kpi-val" style="color:var(--blue-500)">${teamAch}</span><span class="kpi-sub">${st.latestSalesUpdateDate ? 'Updated ' + D.fmtDate(st.latestSalesUpdateDate) : 'Awaiting upload'}</span></div>
+      <!-- Top Clickable Salesperson Switcher Pills (Executive Control Room Style) -->
+      <div class="rep-pills mb-16">
+        ${empSnapshots.map(({ emp, status, sales }) => `
+          <button type="button" class="rep-pill ${emp.id === focusId ? 'active' : ''}" onclick="IKAN_APP.setFilter('dashRep','${emp.id}')">
+            <div class="row" style="gap:10px;min-width:0">
+              ${S.avatarHtml(emp.id, 'avatar')}
+              <div style="min-width:0">
+                <strong style="display:block;font-size:15px;color:var(--navy-900)">${D.esc(emp.name)}</strong>
+                <small style="display:block;overflow:hidden;text-overflow:ellipsis">${D.esc(status.label)} · ${D.esc(status.detail)}</small>
+              </div>
+            </div>
+            <span class="badge ${sales.achievement !== null && sales.achievement >= 75 ? 'badge-green' : 'badge-blue'}">${sales.achievement !== null ? sales.achievement.toFixed(1) + '%' : '—'}</span>
+          </button>
+        `).join('')}
+      </div>
+
+      <!-- Focused Salesperson KPI Strip + Team Summary -->
+      <div class="grid-4 mb-16">
+        <div class="kpi-card">
+          <span class="kpi-label">${D.esc(focusSnap.emp.name)} · ${yr} Sales</span>
+          <span class="kpi-val" style="font-size:21px;color:var(--navy-900)">${focusSnap.sales.totalActual !== null ? D.fmtAed(focusSnap.sales.totalActual) : 'Not Entered'}</span>
+          <span class="kpi-sub">${focusSnap.sales.achievement !== null ? focusSnap.sales.achievement.toFixed(1) + '% of target' : 'Awaiting upload'} · Team: ${teamAch}</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Team Duty Status</span>
+          <span class="kpi-val" style="color:var(--green-700)">${inOffice} Off · ${inField} Fld</span>
+          <span class="kpi-sub">${onDuty} on duty · ${onLeave} leave · ${notIn} not in · ${completed} done</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Visits (Today / Active)</span>
+          <span class="kpi-val">${todayVisits.length} / ${st.visits.filter(v => !v.archivedEmployee).length}</span>
+          <span class="kpi-sub">${todayPhysical} physical today · ${pendingLeave} leave · ${pendingTasks} tasks</span>
+        </div>
+        <div class="kpi-card" style="justify-content:space-between">
+          <span class="kpi-label">Quick Actions · ${D.esc(focusSnap.emp.name)}</span>
+          <div class="row" style="gap:6px;margin-top:4px">
+            <button type="button" class="btn-sm" onclick="IKAN_APP.setFilter('liveEmpFilter','${focusSnap.emp.id}');IKAN_APP.nav('live')">GPS Route</button>
+            <button type="button" class="btn-sm" onclick="IKAN_APP.setFilter('chatRep','${focusSnap.emp.id}');IKAN_APP.nav('chat')">1:1 Chat</button>
+            <button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEmployeeProfile('${focusSnap.emp.id}')">Profile</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Horizontal Team Comparison Graph (Zero-Baseline Bars) -->
+      <div class="card mb-16">
+        <div class="between mb-12">
+          <div>
+            <h2>Sales Performance Comparison (${yr})</h2>
+            <small>Live from centralized Accounts Excel database · ${st.latestSalesUpdateDate ? 'Updated ' + D.fmtDate(st.latestSalesUpdateDate) : 'Awaiting upload'}</small>
+          </div>
+          <div class="seg-tabs">
+            <button type="button" class="${gMetric === 'sales' ? 'active' : ''}" onclick="IKAN_APP.setFilter('dashGraphMetric','sales')">Sales (AED)</button>
+            <button type="button" class="${gMetric === 'ach' ? 'active' : ''}" onclick="IKAN_APP.setFilter('dashGraphMetric','ach')">Achievement %</button>
+            <button type="button" class="${gMetric === 'visits' ? 'active' : ''}" onclick="IKAN_APP.setFilter('dashGraphMetric','visits')">Total Visits</button>
+          </div>
+        </div>
+        <div class="hbar-list">
+          ${[...empSnapshots].sort((a, b) => {
+            if (gMetric === 'visits') return st.visits.filter(v => v.salespersonId === b.emp.id).length - st.visits.filter(v => v.salespersonId === a.emp.id).length;
+            if (gMetric === 'ach') return (b.sales.achievement || 0) - (a.sales.achievement || 0);
+            return (b.sales.totalActual || 0) - (a.sales.totalActual || 0);
+          }).map(({ emp, sales }) => {
+            const vCnt = st.visits.filter(v => v.salespersonId === emp.id).length;
+            const pct = gMetric === 'visits'
+              ? Math.max(6, Math.round((vCnt / maxVisits) * 100))
+              : (gMetric === 'ach' ? Math.min(100, Math.max(4, Math.round(sales.achievement || 0))) : Math.max(6, Math.round(((sales.totalActual || 0) / maxSales) * 100)));
+            const lbl = gMetric === 'visits' ? `${vCnt} visits` : (gMetric === 'ach' ? (sales.achievement !== null ? sales.achievement.toFixed(1) + '%' : '—') : (sales.totalActual !== null ? D.fmtAed(sales.totalActual) : 'Not Entered'));
+            return `
+              <div class="hbar-row">
+                <div class="row" style="gap:8px">${S.avatarHtml(emp.id, 'avatar-sm')}<strong>${D.esc(emp.name)}</strong></div>
+                <div class="hbar-track"><div class="hbar-fill ${emp.id === focusId ? 'active' : ''}" style="width:${pct}%"></div></div>
+                <div class="hbar-val">${lbl}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
       </div>
 
       <!-- Clickable Employee Photo Cards (Section 37) -->
@@ -71,7 +145,7 @@
         <div><h2>Sales Team Live Cards</h2><small>Click any employee card to open their full management profile &amp; unified activity timeline</small></div>
         <div class="row">
           ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.nav('settings')">Edit Team &amp; Settings</button>` : ''}
-          <button type="button" class="btn-sm" onclick="IKAN_APP.nav('live')">Live Map →</button>
+          <button type="button" class="btn-sm" onclick="IKAN_APP.nav('products')">Products &amp; TDS</button>
           <button type="button" class="btn-sm btn-primary" onclick="IKAN_APP.nav('tv')">Office TV Display</button>
         </div>
       </div>
@@ -96,20 +170,23 @@
             </div>
             <div class="between" style="border-top:1px solid #edf2f7;padding-top:9px;font-size:12px">
               <span>${yr} Sales: <strong>${sales.achievement !== null ? sales.achievement.toFixed(1) + '%' : 'Not Entered'}</strong></span>
-              ${ctx.user.role === 'admin' ? `<span class="badge badge-blue" onclick="event.stopPropagation();IKAN_MGMT.openEditEmployeeModal('${emp.id}')">Edit Profile</span>` : `<span class="muted">${att && att.lastGpsAt ? 'GPS ' + D.esc(att.lastGpsAt) : D.esc(status.detail)}</span>`}
+              <div class="row" style="gap:5px">
+                <span class="badge badge-slate" onclick="event.stopPropagation();IKAN_APP.setFilter('chatRep','${emp.id}');IKAN_APP.nav('chat')">Chat</span>
+                ${ctx.user.role === 'admin' ? `<span class="badge badge-blue" onclick="event.stopPropagation();IKAN_MGMT.openEditEmployeeModal('${emp.id}')">Edit</span>` : ''}
+              </div>
             </div>
           </button>
         `).join('')}
       </div>
 
-      <!-- Live Work Map + Pending Queue -->
+      <!-- Real Street Map + Recent Visits -->
       <div class="grid-asymmetric">
         <div class="card">
           <div class="between mb-12">
             <div><h2>Authorized Live Tracking Map</h2><small>IKAN Office (${st.settings.geofenceRadiusM}m geofence) &amp; recorded customer GPS locations</small></div>
             <button type="button" class="btn-sm" onclick="IKAN_APP.nav('live')">Full Live Tracking →</button>
           </div>
-          ${S.renderGeoMap(mapPins)}
+          ${renderStreetMapSlot('overview-map', mapPins, 290)}
         </div>
 
         <div class="card stack" style="align-content:start">
@@ -348,7 +425,7 @@
             </select>
           </div>
         </div>
-        ${S.renderGeoMap(pins, { height: 340 })}
+        ${renderStreetMapSlot('live-track-map', pins, 360)}
       </div>
 
       <div class="grid-3 mb-16">
@@ -1998,6 +2075,295 @@
     S.toast('Office TV settings updated.');
     global.IKAN_APP.render();
   }
+
+  // =========================================================
+  // REAL INTERACTIVE LEAFLET / OPENSTREETMAP ENGINE (With Offline SVG Fallback)
+  // =========================================================
+  let PENDING_MAPS = [];
+  function renderStreetMapSlot(domId, pins, height) {
+    if (!global.L) return S.renderGeoMap(pins, { height: height || 320 });
+    PENDING_MAPS.push({ domId, pins: pins || [], height: height || 320 });
+    return `<div id="${domId}" class="leaflet-host" style="height:${height || 320}px"></div>`;
+  }
+
+  function mountLeafletMaps() {
+    if (!global.L || !PENDING_MAPS.length) { PENDING_MAPS = []; return; }
+    const st = D.getState();
+    const oLat = Number(st.settings.officeLat || 25.1080264);
+    const oLng = Number(st.settings.officeLng || 55.2265437);
+    const radM = Number(st.settings.geofenceRadiusM || 100);
+    const batch = PENDING_MAPS.slice();
+    PENDING_MAPS = [];
+    batch.forEach(({ domId, pins }) => {
+      const el = document.getElementById(domId);
+      if (!el) return;
+      try {
+        const map = global.L.map(el, { scrollWheelZoom: false }).setView([oLat, oLng], 12);
+        global.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+        global.L.circle([oLat, oLng], { radius: radM, color: '#16a34a', fillColor: '#16a34a', fillOpacity: 0.16, weight: 2 }).addTo(map);
+        global.L.circleMarker([oLat, oLng], { radius: 8, color: '#fff', weight: 2, fillColor: '#16a34a', fillOpacity: 1 }).bindPopup('<strong>IKAN Office</strong> (' + radM + 'm geofence)').addTo(map);
+        const latLngs = [[oLat, oLng]];
+        pins.filter(p => p.lat && p.lng && !isNaN(Number(p.lat))).slice(0, 14).forEach(p => {
+          const ll = [Number(p.lat), Number(p.lng)];
+          latLngs.push(ll);
+          global.L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: p.color || '#2563eb', fillOpacity: 1 }).bindPopup('<strong>' + D.esc(p.label || 'Visit') + '</strong>').addTo(map);
+        });
+        if (latLngs.length > 1) {
+          global.L.polyline(latLngs.slice(0, 7), { color: '#2563eb', weight: 3, dashArray: '6 6', opacity: 0.8 }).addTo(map);
+          map.fitBounds(latLngs, { padding: [26, 26], maxZoom: 14 });
+        }
+      } catch (e) { console.warn('Map init:', e); }
+    });
+  }
+
+  // =========================================================
+  // PRODUCTS & TECHNICAL DOCUMENT LIBRARY (IKAN & AquaMix TDS/MSDS)
+  // =========================================================
+  function renderProductsLibrary(ctx) {
+    const st = D.getState();
+    const canManage = ctx.user.role === 'admin' || ctx.user.role === 'manager';
+    const isAdmin = ctx.user.role === 'admin';
+    const brandF = ctx.prodBrand || 'All';
+    const catF = ctx.prodCat || 'All';
+    const q = (ctx.prodSearch || '').trim().toLowerCase();
+    const prods = (st.products || []).filter(p => {
+      if (brandF !== 'All' && p.brand !== brandF) return false;
+      if (catF !== 'All' && p.category !== catF) return false;
+      if (q && !`${p.name} ${p.sku} ${p.brand} ${p.category} ${p.description}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const cats = ['All', ...new Set((st.products || []).map(p => p.category).filter(Boolean))];
+
+    return `
+      <div class="card mb-16">
+        <div class="between mb-12">
+          <div>
+            <h2>IKAN &amp; AquaMix Technical Library (${prods.length})</h2>
+            <small>Product catalog with instant TDS, Method Statement, MSDS &amp; Brochure links for customer meetings</small>
+          </div>
+          ${canManage ? `<button type="button" class="btn-red btn-sm" onclick="IKAN_APP.setFilter('showAddProd', !IKAN_APP.getCtx().showAddProd)">${ctx.showAddProd ? 'Close Form' : '+ Add Product / Upload Doc'}</button>` : ''}
+        </div>
+
+        ${canManage && ctx.showAddProd ? `
+          <div class="grid-2 mb-16" style="background:#f7fafd;border:1.5px solid var(--navy-800);border-radius:14px;padding:16px">
+            <form onsubmit="IKAN_MGMT.addProduct(event)">
+              <h3 class="mb-12">Add New Product</h3>
+              <div class="grid-2" style="gap:10px">
+                <div class="field"><label>Product Name *</label><input name="name" required placeholder="e.g., IKAN FlexiBond"></div>
+                <div class="field"><label>SKU</label><input name="sku" placeholder="IK-FB-25"></div>
+                <div class="field"><label>Brand *</label><select name="brand"><option>IKAN</option><option>AquaMix</option><option>Other</option></select></div>
+                <div class="field"><label>Category *</label><select name="category"><option>Tile Adhesive</option><option>Sealer</option><option>Grout</option><option>Epoxy</option><option>Waterproofing</option><option>Other</option></select></div>
+              </div>
+              <div class="field"><label>Description</label><textarea name="description" style="min-height:56px" placeholder="Technical summary..."></textarea></div>
+              <button type="submit" class="btn-primary btn-sm">Add Product</button>
+            </form>
+            <form onsubmit="IKAN_MGMT.addProductDoc(event)">
+              <h3 class="mb-12">Attach Document (TDS / MSDS / Brochure)</h3>
+              <div class="field"><label>Select Product *</label><select name="prodId" required>${(st.products || []).map(p => `<option value="${D.esc(p.id)}">${D.esc(p.name)}</option>`).join('')}</select></div>
+              <div class="grid-2" style="gap:10px">
+                <div class="field"><label>Doc Type *</label><select name="docType"><option>TDS</option><option>Method Statement</option><option>MSDS</option><option>Brochure</option></select></div>
+                <div class="field"><label>Document Title *</label><input name="docName" required placeholder="Product TDS.pdf"></div>
+              </div>
+              <div class="field"><label>Document Link (Google Drive / PDF URL)</label><input name="docUrl" type="url" placeholder="https://drive.google.com/..."></div>
+              <button type="submit" class="btn-green btn-sm">Attach Document</button>
+            </form>
+          </div>
+        ` : ''}
+
+        <div class="row">
+          <div class="seg-tabs">
+            ${['All', 'IKAN', 'AquaMix'].map(b => `<button type="button" class="${brandF === b ? 'active' : ''}" onclick="IKAN_APP.setFilter('prodBrand','${b}')">${b}</button>`).join('')}
+          </div>
+          <select onchange="IKAN_APP.setFilter('prodCat', this.value)">
+            ${cats.map(c => `<option ${catF === c ? 'selected' : ''}>${D.esc(c)}</option>`).join('')}
+          </select>
+          <input type="text" placeholder="Search product or SKU..." style="width:240px" value="${D.esc(ctx.prodSearch || '')}" oninput="IKAN_APP.setFilter('prodSearch', this.value, true)">
+        </div>
+      </div>
+
+      <div class="grid-3">
+        ${prods.map(p => `
+          <div class="prod-card">
+            <div>
+              <div class="between mb-12" style="margin-bottom:8px">
+                <span class="badge ${p.brand === 'IKAN' ? 'badge-red' : 'badge-blue'}">${D.esc(p.brand)}</span>
+                <small><strong>${D.esc(p.category)}</strong>${p.sku ? ' · ' + D.esc(p.sku) : ''}</small>
+              </div>
+              <h3 style="margin-bottom:6px">${D.esc(p.name)}</h3>
+              <small style="display:block;line-height:1.45">${D.esc(p.description || '')}</small>
+            </div>
+            <div>
+              <div class="row" style="gap:6px;padding-top:10px;border-top:1px solid #edf2f7">
+                ${(p.docs || []).map(doc => doc.url ? `<a class="doc-chip" target="_blank" rel="noreferrer" href="${D.esc(doc.url)}">PDF · ${D.esc(doc.type)}: ${D.esc(doc.name)} ↗</a>` : `<span class="doc-chip">PDF · ${D.esc(doc.type)}: ${D.esc(doc.name)}</span>`).join('') || '<small class="muted">No documents attached yet</small>'}
+              </div>
+              ${isAdmin ? `<div class="row mt-12" style="gap:6px"><button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditProductModal('${D.esc(p.id)}')">Edit</button><button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.deleteProduct('${D.esc(p.id)}')">Del</button></div>` : ''}
+            </div>
+          </div>
+        `).join('') || `<div class="card"><p class="muted">No products match your filters.</p></div>`}
+      </div>
+    `;
+  }
+
+  function addProduct(e) {
+    e.preventDefault();
+    const u = global.IKAN_APP.getUser();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    D.getState().products.unshift({ id: D.uid('prod'), brand: fd.brand, category: fd.category, name: fd.name.trim(), sku: (fd.sku || '').trim(), description: (fd.description || '').trim(), docs: [] });
+    D.saveState(`Added product: ${fd.name.trim()}`, u.role === 'admin' ? 'admin' : u.name);
+    S.toast(`Added product ${fd.name.trim()}.`);
+    global.IKAN_APP.render();
+  }
+
+  function addProductDoc(e) {
+    e.preventDefault();
+    const u = global.IKAN_APP.getUser();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    const p = D.getState().products.find(x => x.id === fd.prodId);
+    if (!p) return;
+    p.docs = p.docs || [];
+    p.docs.push({ id: D.uid('doc'), type: fd.docType, name: fd.docName.trim(), url: (fd.docUrl || '').trim() });
+    D.saveState(`Attached ${fd.docType} to ${p.name}`, u.role === 'admin' ? 'admin' : u.name);
+    S.toast(`Document attached to ${p.name}.`);
+    global.IKAN_APP.render();
+  }
+
+  function openEditProductModal(prodId) {
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const p = D.getState().products.find(x => x.id === prodId);
+    if (!p) return;
+    S.openModal(`Edit Product · ${p.name}`, `
+      <form onsubmit="IKAN_MGMT.saveEditedProduct(event,'${D.esc(p.id)}')">
+        <div class="grid-2">
+          <div class="field"><label>Name *</label><input name="name" required value="${D.esc(p.name)}"></div>
+          <div class="field"><label>SKU</label><input name="sku" value="${D.esc(p.sku || '')}"></div>
+          <div class="field"><label>Brand</label><select name="brand">${['IKAN', 'AquaMix', 'Other'].map(b => `<option ${p.brand === b ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
+          <div class="field"><label>Category</label><input name="category" value="${D.esc(p.category || '')}"></div>
+        </div>
+        <div class="field"><label>Description</label><textarea name="description">${D.esc(p.description || '')}</textarea></div>
+        <button type="submit" class="btn-primary">Save Product</button>
+      </form>
+    `);
+  }
+
+  function saveEditedProduct(e, prodId) {
+    e.preventDefault();
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const p = D.getState().products.find(x => x.id === prodId);
+    if (!p) return;
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    p.name = fd.name.trim(); p.sku = fd.sku.trim(); p.brand = fd.brand; p.category = fd.category.trim(); p.description = fd.description.trim();
+    D.saveState(`Edited product: ${p.name}`, 'admin');
+    document.getElementById('ikan-modal').close();
+    S.toast('Product updated.');
+    global.IKAN_APP.render();
+  }
+
+  function deleteProduct(prodId) {
+    if (global.IKAN_APP.getUser().role !== 'admin' || !confirm('Delete this product?')) return;
+    const st = D.getState();
+    st.products = st.products.filter(x => x.id !== prodId);
+    D.saveState(`Deleted product ${prodId}`, 'admin');
+    S.toast('Product deleted.');
+    global.IKAN_APP.render();
+  }
+
+  // =========================================================
+  // PRIVATE 1:1 INDIVIDUAL TEAM CHATS (Synced via Central Google Sheet)
+  // =========================================================
+  function renderIndividualChats(ctx) {
+    const st = D.getState();
+    const isStaff = ctx.user.role === 'salesperson';
+    const isOwnerReadOnly = ctx.user.role === 'owner';
+    const activeEmps = D.getActiveEmployees();
+    const focusId = isStaff ? ctx.user.id : (ctx.chatRep && activeEmps.some(e => e.id === ctx.chatRep) ? ctx.chatRep : activeEmps[0].id);
+    const emp = activeEmps.find(e => e.id === focusId) || activeEmps[0];
+    const msgs = (st.chats && st.chats[emp.id]) || [];
+    const status = D.getEmployeeStatus(emp.id);
+
+    return `
+      <div class="${isStaff ? '' : 'chat-shell'}">
+        ${!isStaff ? `
+          <div class="card chat-list" style="align-content:start">
+            <h3 class="mb-12">Team Members (Private 1:1)</h3>
+            ${activeEmps.map(r => {
+              const rMsgs = (st.chats && st.chats[r.id]) || [];
+              const last = rMsgs[rMsgs.length - 1];
+              const stR = D.getEmployeeStatus(r.id);
+              return `
+                <button type="button" class="rep-pill ${r.id === emp.id ? 'active' : ''}" onclick="IKAN_APP.setFilter('chatRep','${r.id}')">
+                  <div class="row" style="gap:9px;min-width:0">
+                    ${S.avatarHtml(r.id, 'avatar-sm')}
+                    <div style="min-width:0">
+                      <strong style="display:block;font-size:13.5px">${D.esc(r.name)}</strong>
+                      <small style="display:block;overflow:hidden;text-overflow:ellipsis;max-width:165px">${last ? D.esc(last.text) : D.esc(stR.label)}</small>
+                    </div>
+                  </div>
+                  <span class="dot ${stR.dot}"></span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+
+        <div class="card chat-thread">
+          <div class="between" style="padding-bottom:12px;border-bottom:1px solid var(--border)">
+            <div class="row">
+              ${isStaff ? `<span class="avatar-initials">MG</span>` : S.avatarHtml(emp.id, 'avatar')}
+              <div>
+                <strong>${isStaff ? 'Management Team' : D.esc(emp.name)}</strong>
+                <small style="display:block">${isStaff ? 'Private 1:1 thread with IKAN Management' : `Private 1:1 thread · ${D.esc(status.label)}`}</small>
+              </div>
+            </div>
+            <span class="badge ${status.badge}"><span class="dot ${status.dot}"></span>${D.esc(status.label)}</span>
+          </div>
+
+          <div class="chat-msgs">
+            ${msgs.length ? msgs.map(m => {
+              const isMine = isStaff ? m.senderRole === 'salesperson' : m.senderRole !== 'salesperson';
+              return `
+                <div class="chat-bubble ${isMine ? 'me' : 'them'}">
+                  <div style="font-weight:700;font-size:11px;opacity:0.75;margin-bottom:2px">${D.esc(m.senderName)}</div>
+                  <div>${D.esc(m.text)}</div>
+                  <span class="chat-time">${D.esc(m.at)}</span>
+                </div>
+              `;
+            }).join('') : `<p class="muted" style="text-align:center;padding:42px 0">No messages yet. Send a private message below — synced automatically across devices.</p>`}
+          </div>
+
+          ${!isOwnerReadOnly ? `
+            <form class="row" style="padding-top:12px;border-top:1px solid var(--border)" onsubmit="IKAN_MGMT.sendChatMessage(event,'${D.esc(emp.id)}')">
+              <input name="text" required placeholder="Type a private message..." style="flex:1">
+              <button type="submit" class="btn-red">Send ➤</button>
+            </form>
+          ` : `<small class="muted">View-only access.</small>`}
+        </div>
+      </div>
+    `;
+  }
+
+  function sendChatMessage(e, empId) {
+    e.preventDefault();
+    const u = global.IKAN_APP.getUser();
+    const inp = e.target.elements.text;
+    const text = (inp.value || '').trim();
+    if (!text || !u) return;
+    const st = D.getState();
+    st.chats = st.chats || {};
+    st.chats[empId] = st.chats[empId] || [];
+    st.chats[empId].push({
+      id: D.uid('msg'),
+      senderRole: u.role === 'salesperson' ? 'salesperson' : 'management',
+      senderName: u.role === 'admin' ? 'Management' : u.name,
+      text,
+      at: D.fmtDate(D.todayIso()) + ' ' + D.nowTimeHm()
+    });
+    if (st.chats[empId].length > 150) st.chats[empId] = st.chats[empId].slice(-150);
+    if (u.role === 'salesperson') D.addNotification('management', '', `New chat message from ${u.name}`);
+    else D.addNotification('salesperson', empId, `New chat message from Management`);
+    D.saveState(`Chat message (${empId})`, u.role === 'admin' ? 'admin' : u.name);
+    inp.value = '';
+    global.IKAN_APP.render();
+  }
   function savePasswordChange(e) {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target).entries());
@@ -2019,6 +2385,8 @@
     openEditSalesModal, saveEditedSales, openEditTaskModal, saveEditedTask, deleteTask,
     deleteGpsLog, openEditFieldTripModal, saveEditedFieldTrip, deleteFieldTrip,
     openEditReviewModal, saveEditedReview, deleteReview,
-    openEditLeaveModal, saveEditedLeave, deleteLeave, openEditTvModal, saveTvSettings
+    openEditLeaveModal, saveEditedLeave, deleteLeave, openEditTvModal, saveTvSettings,
+    mountLeafletMaps, renderProductsLibrary, addProduct, addProductDoc, openEditProductModal, saveEditedProduct, deleteProduct,
+    renderIndividualChats, sendChatMessage
   };
 })(window);

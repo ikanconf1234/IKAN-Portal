@@ -283,6 +283,15 @@
       leaveBalances,
       tasks: [],
       reviews: [],
+      products: [
+        { id: 'prod-1', brand: 'IKAN', category: 'Tile Adhesive', name: 'IKAN FlexiBond C2TES1', sku: 'IK-FB-25', description: 'High-flexibility polymer-modified cementitious adhesive for porcelain, ceramic & natural stone.', docs: [{ id: 'doc-1', type: 'TDS', name: 'IKAN FlexiBond TDS.pdf', url: '' }] },
+        { id: 'prod-2', brand: 'AquaMix', category: 'Sealer', name: "AquaMix Sealer's Choice Gold", sku: 'AM-SCG-01', description: 'Premium no-sheen penetrating sealer for natural stone, marble, granite & grout.', docs: [{ id: 'doc-2', type: 'TDS', name: 'Sealers Choice Gold TDS.pdf', url: '' }] },
+        { id: 'prod-3', brand: 'IKAN', category: 'Waterproofing', name: 'IKAN HydroShield 2K', sku: 'IK-HS2K-30', description: 'Two-component flexible acrylic-cementitious waterproofing membrane for wet areas & balconies.', docs: [{ id: 'doc-3', type: 'TDS', name: 'HydroShield 2K TDS.pdf', url: '' }] },
+        { id: 'prod-4', brand: 'AquaMix', category: 'Grout', name: 'AquaMix UltraGrouts Epoxy', sku: 'AM-EPX-05', description: 'Stain-proof chemical-resistant 3-part epoxy grout for heavy commercial & wet floors.', docs: [{ id: 'doc-4', type: 'TDS', name: 'UltraGrouts Epoxy TDS.pdf', url: '' }] },
+        { id: 'prod-5', brand: 'IKAN', category: 'Tile Adhesive', name: 'IKAN StoneMaster White', sku: 'IK-SMW-25', description: 'Non-staining white adhesive engineered for light marble, limestone & glass mosaic.', docs: [{ id: 'doc-5', type: 'TDS', name: 'StoneMaster White TDS.pdf', url: '' }] },
+        { id: 'prod-6', brand: 'AquaMix', category: 'Sealer', name: "AquaMix Enrich'N'Seal", sku: 'AM-ENS-01', description: 'Color-enhancing penetrating sealer for tumbled marble, travertine, slate & unpolished stone.', docs: [{ id: 'doc-6', type: 'TDS', name: 'Enrich N Seal TDS.pdf', url: '' }] }
+      ],
+      chats: { adil: [], ajay: [], jenny: [] },
       salesData: { '2025': createEmptySalesYear(), '2026': createEmptySalesYear(), '2027': createEmptySalesYear() },
       accountsUploads: [],  // Upload history + snapshots for restore
       latestSalesUpdateDate: '',
@@ -309,7 +318,9 @@
         leaveBalances: { ...base.leaveBalances, ...(p.leaveBalances || {}) },
         salesData: { ...base.salesData, ...(p.salesData || {}) },
         accountsUploads: Array.isArray(p.accountsUploads) ? p.accountsUploads : [],
-        pendingReports: Array.isArray(p.pendingReports) ? p.pendingReports : []
+        pendingReports: Array.isArray(p.pendingReports) ? p.pendingReports : [],
+        products: Array.isArray(p.products) && p.products.length ? p.products : base.products,
+        chats: { ...base.chats, ...(p.chats || {}) }
       };
       // Ensure all seed visits exist
       const seen = new Set((merged.visits || []).map(v => v.recordId));
