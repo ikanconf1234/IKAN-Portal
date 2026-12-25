@@ -153,6 +153,10 @@
     const m = Math.max(0, Math.round(mins || 0));
     return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm';
   }
+  function fmtLate(mins) {
+    const m = Math.max(0, Math.round(mins || 0));
+    return m < 60 ? (m + 'm') : (Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm');
+  }
 
   function distanceMetres(lat1, lng1, lat2, lng2) {
     const R = 6371000, rad = d => (d * Math.PI) / 180;
@@ -677,7 +681,7 @@
     authenticate, saveSession, loadSession,
     upsertCustomerFromVisit, createEmptySalesYear, createEmptySalesRec,
     todayIso, nowTimeHm, nowTimeHms, fmtDate, fmtDateFull, fmtAed, fmtNum, esc, uid,
-    calcLateMinutes, minsBetween, fmtDuration, distanceMetres, calendarDays, classifyChannel,
+    calcLateMinutes, minsBetween, fmtDuration, fmtLate, distanceMetres, calendarDays, classifyChannel,
     getTodayAttendance, computeAttendanceSummary, getEmployeeStatus, getLeaveSummary, getSalesMetrics,
     addNotification, getSmartAlerts
   };

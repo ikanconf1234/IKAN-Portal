@@ -385,7 +385,7 @@
         <div class="kpi-card">
           <span class="kpi-label">Check-In Time</span>
           <span class="kpi-val">${att ? att.startTime : '—'}</span>
-          <span class="kpi-sub">${att ? (att.lateMinutes > 0 ? `<span style="color:var(--red-600);font-weight:700">${att.lateMinutes}m late</span>` : 'On time (≤ 07:15)') : 'Shift 07:00 – 16:30'}</span>
+          <span class="kpi-sub">${att ? (att.lateMinutes > 0 ? `<span style="color:var(--red-600);font-weight:700">${D.fmtLate(att.lateMinutes)} late</span>` : 'On time (≤ 07:15)') : 'Shift 07:00 – 16:30'}</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Attendance Duration</span>
@@ -621,7 +621,7 @@
             <tbody>
               ${rows.map(a => {
                 const s = D.computeAttendanceSummary(a);
-                return `<tr><td>${D.fmtDate(a.date)}</td><td>${D.esc(a.startTime)}</td><td>${D.esc(a.endTime || '—')}</td><td>${a.lateMinutes > 0 ? `<span class="badge badge-red">${a.lateMinutes}m</span>` : '<span class="badge badge-green">0</span>'}</td><td>${D.fmtDuration(s.office)}</td><td>${D.fmtDuration(s.outside)}</td><td>${s.fieldTrips}</td><td><strong>${D.fmtDuration(s.credited)}</strong></td></tr>`;
+                return `<tr><td>${D.fmtDate(a.date)}</td><td>${D.esc(a.startTime)}</td><td>${D.esc(a.endTime || '—')}</td><td>${a.lateMinutes > 0 ? `<span class="badge badge-red">${D.fmtLate(a.lateMinutes)}</span>` : '<span class="badge badge-green">0</span>'}</td><td>${D.fmtDuration(s.office)}</td><td>${D.fmtDuration(s.outside)}</td><td>${s.fieldTrips}</td><td><strong>${D.fmtDuration(s.credited)}</strong></td></tr>`;
               }).join('') || `<tr><td colspan="8" class="muted">No recorded shifts yet.</td></tr>`}
             </tbody>
           </table>
@@ -727,11 +727,11 @@
       id: D.uid('att'), salespersonId: user.id, date: D.todayIso(),
       startTime: t, endTime: '', lateMinutes: lateMins, workLocation: 'In office',
       fieldTrips: [], detectedStops: [], personalDeductions: [], routePoints: [],
-      events: [{ time: t, label: 'Start Work' + (lateMins > 0 ? ` (${lateMins} min late)` : ' (On time)'), mode: 'MANUAL', status: 'In Office' }],
+      events: [{ time: t, label: 'Start Work' + (lateMins > 0 ? ` (${D.fmtLate(lateMins)} late)` : ' (On time)'), mode: 'MANUAL', status: 'In Office' }],
       outsideMinutes: 0, travelDistanceM: 0
     });
     D.saveState(`${user.name} started work at ${t}`, user.name);
-    toast(lateMins > 0 ? `Work started at ${t} (${lateMins} min late) · Auto GPS active` : `Work started at ${t} — On time · Auto GPS active`);
+    toast(lateMins > 0 ? `Work started at ${t} (${D.fmtLate(lateMins)} late) · Auto GPS active` : `Work started at ${t} — On time · Auto GPS active`);
     startAutoGpsWatch();
     global.IKAN_APP.render();
   }

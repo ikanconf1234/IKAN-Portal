@@ -55,7 +55,39 @@
       mapPins.push({ lat: v.latitude, lng: v.longitude, label: v.salespersonName + ': ' + v.companyName, color: '#2563eb' });
     });
 
-    const focusId = ctx.dashRep && activeEmps.some(e => e.id === ctx.dashRep) ? ctx.dashRep : activeEmps[0].id;
+    const dashFocus = ctx.dashFocus || 'all'; // 'all' | 'adil' | 'ajay' | 'jenny'
+    const focusId = dashFocus !== 'all' && activeEmps.some(e => e.id === dashFocus) ? dashFocus : (ctx.dashRep && activeEmps.some(e => e.id === ctx.dashRep) ? ctx.dashRep : activeEmps[0].id);
+
+    // Top 1-Click Selector Bar: All Team | Adil | Ajay | Jenny (Never need to click left sidebar tabs!)
+    const selectorBar = `
+      <div class="card mb-16" style="padding:12px 16px">
+        <div class="between" style="gap:10px">
+          <div class="row" style="gap:8px">
+            <button type="button" class="${dashFocus === 'all' ? 'btn-red' : ''}" onclick="IKAN_APP.setFilter('dashFocus','all')">All Team Overview</button>
+            ${activeEmps.map(e => {
+              const stE = D.getEmployeeStatus(e.id);
+              return `
+                <button type="button" class="${dashFocus === e.id ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('dashFocus','${e.id}')">
+                  ${S.avatarHtml(e.id, 'avatar-sm')}
+                  <span>${D.esc(e.name)}</span>
+                  <span class="dot ${stE.dot}"></span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+          <div class="row" style="gap:6px">
+            ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.nav('settings')">Settings</button>` : ''}
+            <button type="button" class="btn-sm" onclick="IKAN_APP.nav('tv')">Office TV</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // If ONE salesperson is selected -> show ALL details on ONE complete scrollable page (no left-tab switching!)
+    if (dashFocus !== 'all' && activeEmps.some(e => e.id === dashFocus)) {
+      return selectorBar + renderSinglePersonFullPage(ctx, dashFocus);
+    }
+
     const focusSnap = empSnapshots.find(x => x.emp.id === focusId) || empSnapshots[0];
     const gMetric = ctx.dashGraphMetric || 'sales';
     const maxSales = Math.max(1, ...empSnapshots.map(x => Number(x.sales.totalTarget || x.sales.totalActual || 1)));
@@ -69,6 +101,8 @@
     const canApproveLeave = ctx.user.role === 'admin' || Boolean(ctx.user.canApproveLeave);
 
     return `
+      ${selectorBar}
+
       <!-- Row 1: Compact 4-KPI Executive Strip (Zero Duplication!) -->
       <div class="grid-4 mb-16">
         <div class="kpi-card">
@@ -93,18 +127,14 @@
         </div>
       </div>
 
-      <!-- Row 2: Single Unified Row of Sales Team Live Cards (Zero Duplicate Pills!) -->
+      <!-- Row 2: Single Unified Row of Sales Team Live Cards (Click ANY person to open their Complete Full Page right here!) -->
       <div class="between mb-12">
-        <div><h2>Sales Team Live Cards</h2><small>Click any card to focus their map &amp; sales, or open their full profile / 1:1 chat</small></div>
-        <div class="row">
-          ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.nav('settings')">Admin Settings</button>` : ''}
-          <button type="button" class="btn-sm" onclick="IKAN_APP.nav('products')">Products &amp; TDS</button>
-          <button type="button" class="btn-sm btn-primary" onclick="IKAN_APP.nav('tv')">Office TV</button>
-        </div>
+        <div><h2>Sales Team Live Cards</h2><small>Click any salesperson card to view ALL their details (Map, Travel Log, Attendance, Sales, Visits, Leave, Tasks &amp; Chat) on one page</small></div>
+        <button type="button" class="btn-sm" onclick="IKAN_APP.nav('products')">Products &amp; TDS</button>
       </div>
       <div class="grid-3 mb-16">
         ${empSnapshots.map(({ emp, status, att, sum, mToday, sales }) => `
-          <button type="button" class="emp-card" style="${emp.id === focusId ? 'border-color:var(--red-600);box-shadow:0 6px 18px rgba(202,25,51,0.12)' : ''}" onclick="IKAN_MGMT.openEmployeeProfile('${emp.id}')">
+          <button type="button" class="emp-card" style="${emp.id === focusId ? 'border-color:var(--red-600);box-shadow:0 6px 18px rgba(202,25,51,0.12)' : ''}" onclick="IKAN_APP.setFilter('dashFocus','${emp.id}')">
             <div class="between mb-12">
               <div class="row">
                 ${S.avatarHtml(emp.id, 'avatar')}
@@ -124,8 +154,7 @@
             <div class="between" style="border-top:1px solid #edf2f7;padding-top:9px;font-size:12px">
               <span>${yr} Sales: <strong>${sales.achievement !== null ? sales.achievement.toFixed(1) + '%' : '—'}</strong></span>
               <div class="row" style="gap:5px">
-                <span class="badge badge-blue" onclick="event.stopPropagation();IKAN_APP.setFilter('dashRep','${emp.id}')">Map</span>
-                <span class="badge badge-slate" onclick="event.stopPropagation();IKAN_APP.setFilter('chatRep','${emp.id}');IKAN_APP.nav('chat')">Chat</span>
+                <span class="badge badge-blue">Open Full Page →</span>
                 ${ctx.user.role === 'admin' ? `<span class="badge badge-green" onclick="event.stopPropagation();IKAN_MGMT.openEditEmployeeModal('${emp.id}')">Edit</span>` : ''}
               </div>
             </div>
@@ -208,6 +237,296 @@
               <small style="display:block;margin-top:4px">${D.esc(v.salespersonName)} · ${D.esc(v.meetingType)} (${D.esc(v.channel)})</small>
             </div>
           `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================
+  // ALL-IN-ONE SINGLE SALESPERSON FULL DASHBOARD PAGE
+  // (Select one person on Dashboard -> see ALL details on one page without clicking left tabs!)
+  // =========================================================
+  function renderSinglePersonFullPage(ctx, empId) {
+    const st = D.getState();
+    const emp = D.getAllEmployees().find(e => e.id === empId) || D.getActiveEmployees()[0];
+    const isAdmin = ctx.user.role === 'admin';
+    const canApprove = isAdmin || Boolean(ctx.user.canApproveLeave);
+    const canAssign = isAdmin || Boolean(ctx.user.canAssignTasks);
+    const isOwnerReadOnly = ctx.user.role === 'owner';
+
+    const status = D.getEmployeeStatus(emp.id);
+    const selDate = ctx.dashDate || D.todayIso();
+    const yr = ctx.selectedYear || '2026';
+    const period = ctx.salesPeriod || 'Full year';
+    const years = Object.keys(st.salesData || { '2025': 1, '2026': 1, '2027': 1 }).sort();
+
+    // 1. Attendance & Travel Route Data
+    const route = getDayRouteData(emp.id, selDate);
+    const dayAtt = route.att || D.getTodayAttendance(emp.id);
+    const daySum = D.computeAttendanceSummary(dayAtt);
+    const dateSet = new Set([D.todayIso()]);
+    st.attendance.filter(a => a.salespersonId === emp.id).forEach(a => dateSet.add(a.date));
+    st.visits.filter(v => v.salespersonId === emp.id && v.latitude && v.longitude).slice(0, 10).forEach(v => dateSet.add(v.date));
+    const recentDates = [...dateSet].sort((a, b) => b.localeCompare(a)).slice(0, 7);
+    const mapPins = route.trail.map((pt, idx) => ({
+      lat: pt.lat, lng: pt.lng,
+      label: `${pt.time ? pt.time + ' · ' : ''}${pt.label}`,
+      color: pt.kind === 'visit' ? '#2563eb' : (idx === route.trail.length - 1 ? '#ca1933' : '#0f766e')
+    }));
+
+    // 2. Sales Performance Data (ZERO SALARY)
+    const sm = D.getSalesMetrics(emp.id, yr, period);
+    const maxBar = Math.max(1, ...sm.rows.map(r => Math.max(Number(r.actual || 0), Number(r.target || 0))));
+
+    // 3. Visits, Leave, Tasks, Chat Data
+    const vq = (ctx.dashVisitQ || '').trim().toLowerCase();
+    const empVisitsAll = st.visits.filter(v => v.salespersonId === emp.id).sort((a, b) => b.date.localeCompare(a.date));
+    const empVisits = vq ? empVisitsAll.filter(v => `${v.companyName} ${v.personName} ${v.meetingType} ${v.description}`.toLowerCase().includes(vq)) : empVisitsAll;
+    const todayVisitsCnt = empVisitsAll.filter(v => v.date === D.todayIso()).length;
+    const lvSum = D.getLeaveSummary(emp.id, '2027');
+    const empLeaves = st.leaveRequests.filter(r => r.salespersonId === emp.id);
+    const empTasks = st.tasks.filter(t => t.salespersonId === emp.id);
+    const empMsgs = (st.chats && st.chats[emp.id]) || [];
+
+    return `
+      <!-- Employee Executive Banner -->
+      <div class="card card-dark between mb-16">
+        <div class="row">
+          ${S.avatarHtml(emp.id, 'avatar-lg')}
+          <div>
+            <div class="row" style="gap:8px">
+              <h2 style="font-size:23px">${D.esc(emp.name)} — Complete Profile</h2>
+              <span class="badge ${status.badge}"><span class="dot ${status.dot}"></span>${D.esc(status.label)}</span>
+            </div>
+            <small>${D.esc(emp.department)} · ${D.esc(emp.email)} · Joined ${D.fmtDate(emp.joiningDate)}</small>
+          </div>
+        </div>
+        <div class="row">
+          ${isAdmin ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.openEditEmployeeModal('${D.esc(emp.id)}')">Edit Profile &amp; Photo</button>` : ''}
+          <input type="date" value="${D.esc(selDate)}" style="color:var(--navy-900)" onchange="IKAN_APP.setFilter('dashDate', this.value)">
+          <select style="color:var(--navy-900)" onchange="IKAN_APP.setFilter('selectedYear', this.value)">
+            ${years.map(y => `<option value="${y}" ${y === yr ? 'selected' : ''}>${y}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <!-- 4-KPI Summary Strip -->
+      <div class="grid-4 mb-16">
+        <div class="kpi-card"><span class="kpi-label">Attendance (${D.fmtDate(selDate)})</span><span class="kpi-val">${D.fmtDuration(daySum.credited)}</span><span class="kpi-sub">In: ${dayAtt ? dayAtt.startTime : '—'} · Off ${D.fmtDuration(daySum.office)} / Fld ${D.fmtDuration(daySum.outside)}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Travel &amp; Visits</span><span class="kpi-val">${route.distanceKm} km · ${empVisitsAll.length}</span><span class="kpi-sub">${todayVisitsCnt} today · ${route.trail.length} route pts on ${D.fmtDate(selDate)}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Sales (${yr} · ${D.esc(period)})</span><span class="kpi-val" style="color:var(--blue-500)">${sm.achievement !== null ? sm.achievement.toFixed(1) + '%' : 'Not Entered'}</span><span class="kpi-sub">${sm.totalActual !== null ? D.fmtAed(sm.totalActual) : 'Awaiting upload'}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Leave &amp; Open Tasks</span><span class="kpi-val">${lvSum.available}d · ${empTasks.filter(t => !['Completed', 'Cancelled'].includes(t.status)).length}</span><span class="kpi-sub">${lvSum.pendingCount} pending leave · ${empMsgs.length} chat msg(s)</span></div>
+      </div>
+
+      <!-- 1. FULL-DAY SAVED DUBAI TRAVEL MAP + CHRONOLOGICAL TRAVEL LOG -->
+      <div class="card mb-16">
+        <div class="between mb-12">
+          <div>
+            <h2>1 · Full-Day Travel Map &amp; Chronological Travel Log (${D.fmtDate(selDate)})</h2>
+            <small>All GPS locations saved automatically by date — click any saved travel day below</small>
+          </div>
+          <div class="row" style="gap:6px">
+            ${isAdmin ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.openEditRoutePointModal('${D.esc(emp.id)}','${D.esc(selDate)}','new','')">+ Add Location</button>` : ''}
+            <button type="button" class="btn-sm" onclick="IKAN_MGMT.exportDayRouteCsv('${D.esc(emp.id)}','${D.esc(selDate)}')">Export Day Route CSV</button>
+          </div>
+        </div>
+        <div class="row mb-12" style="gap:6px">
+          <small style="font-weight:700">Saved Travel Days:</small>
+          ${recentDates.map(dt => `<button type="button" class="btn-sm ${dt === selDate ? 'btn-red' : ''}" onclick="IKAN_APP.setFilter('dashDate','${dt}')">${dt === D.todayIso() ? 'Today' : D.fmtDate(dt)}</button>`).join('')}
+        </div>
+        <div class="grid-asymmetric">
+          <div>${renderStreetMapSlot('person-full-map', mapPins, 350, true)}</div>
+          <div style="max-height:350px;overflow-y:auto;border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:#fafcff">
+            <h3 class="mb-12">Chronological Day Travel Log (${route.trail.length})</h3>
+            ${route.trail.length ? `
+              <div class="timeline">
+                ${route.trail.map((pt, i) => `
+                  <div class="timeline-row">
+                    <span class="timeline-time">${D.esc(pt.time || '#' + (i + 1))}</span>
+                    <span class="dot ${pt.kind === 'visit' ? 'dot-blue' : (pt.insideOffice ? 'dot-green' : 'dot-amber')}"></span>
+                    <div><strong>${D.esc(pt.label)}</strong><small style="display:block">${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}</small></div>
+                    <div class="row" style="gap:4px">
+                      <a class="btn-sm" target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${pt.lat},${pt.lng}">Map ↗</a>
+                      ${isAdmin ? (pt.kind === 'visit'
+                        ? `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditVisitModal('${D.esc(pt.recordId)}')">Edit</button>`
+                        : `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditRoutePointModal('${D.esc(emp.id)}','${D.esc(selDate)}','${pt.kind}','${pt.kind === 'route' ? pt.routeIdx : D.esc(pt.id)}')">Edit</button>`) : ''}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : `<p class="muted">No GPS route points saved on ${D.fmtDate(selDate)}.</p>`}
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. UNIFIED ACTIVITY TIMELINE + ATTENDANCE & FIELD TRIPS -->
+      <div class="grid-asymmetric mb-16">
+        <div class="card">
+          <div class="between mb-12">
+            <div><h2>2 · Unified Activity Timeline (${dayAtt ? D.fmtDate(dayAtt.date) : D.fmtDate(selDate)})</h2><small>Start Work, automatic office exits/returns, meetings &amp; End Work</small></div>
+            <div class="row" style="gap:6px">
+              ${isAdmin ? `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditAttendanceModal('${dayAtt ? D.esc(dayAtt.id) : ''}')">${dayAtt ? 'Edit Attendance' : '+ Add Attendance'}</button>` : ''}
+              ${dayAtt && canApprove ? `<button type="button" class="btn-sm" onclick="IKAN_MGMT.openPersonalAbsenceModal('${dayAtt.id}')">+ Personal Absence</button>` : ''}
+            </div>
+          </div>
+          ${dayAtt && (dayAtt.events || []).length ? `
+            <div class="timeline">
+              ${dayAtt.events.map(ev => `
+                <div class="timeline-row">
+                  <span class="timeline-time">${D.esc(ev.time)}</span>
+                  <span class="dot ${ev.mode === 'AUTO' ? 'dot-green' : (ev.mode === 'CORRECTION' ? 'dot-amber' : 'dot-blue')}"></span>
+                  <div><strong>${D.esc(ev.label)}</strong>${ev.durationMins ? ` <span class="badge badge-slate">${ev.durationMins}m</span>` : ''}</div>
+                  <span class="badge ${ev.mode === 'AUTO' ? 'badge-green' : (ev.mode === 'CORRECTION' ? 'badge-amber' : 'badge-blue')}">${D.esc(ev.mode)}</span>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<p class="muted">No attendance events recorded on ${D.fmtDate(selDate)}.</p>`}
+        </div>
+
+        <div class="card stack" style="align-content:start">
+          <h2>Attendance &amp; Field Trips Summary</h2>
+          <div class="between" style="padding:4px 0;border-bottom:1px solid #edf2f7"><span>Gross Attendance</span><strong>${D.fmtDuration(daySum.gross)}</strong></div>
+          <div class="between" style="padding:4px 0;border-bottom:1px solid #edf2f7"><span>Approved Personal Deductions</span><strong>${D.fmtDuration(daySum.personalDeduction)}</strong></div>
+          <div class="between" style="padding:4px 0;border-bottom:1px solid #edf2f7"><span>Credited Attendance</span><strong style="color:var(--green-700)">${D.fmtDuration(daySum.credited)}</strong></div>
+          <div class="between" style="padding:4px 0"><span>Field Trips (${daySum.fieldTrips})</span><strong>${daySum.travelKm} km</strong></div>
+          ${dayAtt && (dayAtt.fieldTrips || []).length ? dayAtt.fieldTrips.map((tr, tIdx) => `
+            <div class="draft-card between">
+              <div><strong>TRIP ${String(tr.tripNumber).padStart(2, '0')}</strong> · <small>${D.esc(tr.departTime)} – ${D.esc(tr.returnTime || 'Active')}</small></div>
+              ${isAdmin ? `<button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditFieldTripModal('${D.esc(dayAtt.id)}',${tIdx})">Edit</button>` : ''}
+            </div>
+          `).join('') : ''}
+        </div>
+      </div>
+
+      <!-- 3. SALES PERFORMANCE (Target, Actual, Remaining, Achievement + Chart + Monthly Breakdown — ZERO SALARY) -->
+      <div class="card mb-16">
+        <div class="between mb-12">
+          <div>
+            <h2>3 · Sales Performance — ${D.esc(emp.name.toUpperCase())} (${yr} · ${D.esc(period)})</h2>
+            <small>Auto-synced from Accounts Excel upload · ${st.latestSalesUpdateDate ? 'Updated ' + D.fmtDate(st.latestSalesUpdateDate) : 'Pending upload'}</small>
+          </div>
+          <div class="row" style="gap:6px">
+            <select onchange="IKAN_APP.setFilter('salesPeriod', this.value)">
+              ${['Full year', 'Q1', 'Q2', 'Q3', 'Q4'].map(p => `<option value="${p}" ${p === period ? 'selected' : ''}>${p}</option>`).join('')}
+            </select>
+            ${isAdmin ? `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditSalesModal('${D.esc(emp.id)}','${D.esc(yr)}')">Edit Sales / Targets</button>` : ''}
+          </div>
+        </div>
+        <div class="grid-4 mb-16">
+          <div class="kpi-card"><span class="kpi-label">Target</span><span class="kpi-val" style="font-size:20px;color:var(--red-600)">${sm.totalTarget !== null ? D.fmtAed(sm.totalTarget) : 'Not Applicable'}</span></div>
+          <div class="kpi-card"><span class="kpi-label">Actual Sales</span><span class="kpi-val" style="font-size:20px">${sm.totalActual !== null ? D.fmtAed(sm.totalActual) : 'Not Entered'}</span></div>
+          <div class="kpi-card"><span class="kpi-label">${sm.aboveTarget > 0 ? 'Above Target' : 'Remaining'}</span><span class="kpi-val" style="font-size:20px;color:${sm.aboveTarget > 0 ? 'var(--green-700)' : 'var(--red-600)'}">${sm.aboveTarget > 0 ? '+' + D.fmtAed(sm.aboveTarget) : (sm.remaining !== null ? D.fmtAed(sm.remaining) : '—')}</span></div>
+          <div class="kpi-card"><span class="kpi-label">Achievement</span><span class="kpi-val" style="font-size:22px;color:${sm.achievement >= 100 ? 'var(--green-700)' : 'var(--red-600)'}">${sm.achievement !== null ? sm.achievement.toFixed(2) + '%' : '—'}</span></div>
+        </div>
+        <div class="bar-chart mb-16">
+          ${sm.rows.map(r => {
+            const tH = r.target ? Math.max(4, Math.round((r.target / maxBar) * 136)) : 0;
+            const aH = r.actual !== null ? Math.max(4, Math.round((r.actual / maxBar) * 136)) : 0;
+            return `<div class="bar-col"><div class="bar-pair">${tH ? `<span class="bar-stick target" style="height:${tH}px"></span>` : ''}${r.actual !== null ? `<span class="bar-stick actual ${r.achievement >= 100 ? 'highlight' : ''}" style="height:${aH}px"></span>` : `<span class="bar-ne">NE</span>`}</div><span class="bar-lbl">${r.month}</span></div>`;
+          }).join('')}
+        </div>
+        <details>
+          <summary style="cursor:pointer;font-weight:700;font-size:13.5px;color:var(--navy-800)">View Monthly Sales Breakdown Table (${sm.recordedMonths} recorded months)</summary>
+          <div class="table-wrap mt-12">
+            <table>
+              <thead><tr><th>Month</th><th>Sales (AED)</th><th>Monthly Target (AED)</th><th>Achievement (%)</th></tr></thead>
+              <tbody>
+                ${sm.rows.map(r => `<tr><td><strong>${r.monthFull}</strong></td><td>${r.actual !== null ? `<strong>${D.fmtAed(r.actual)}</strong>` : '<span class="muted">Not Entered</span>'}</td><td>${r.target !== null ? D.fmtAed(r.target) : '—'}</td><td>${r.achievement !== null ? `<span class="badge ${r.achievement >= 100 ? 'badge-green' : 'badge-blue'}">${r.achievement.toFixed(2)}%</span>` : '—'}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+
+      <!-- 4. SUBMITTED VISIT REPORTS -->
+      <div class="card mb-16">
+        <div class="between mb-12">
+          <div><h2>4 · Submitted Visit Reports — ${D.esc(emp.name)} (${empVisits.length})</h2><small>All historical &amp; live meetings for ${D.esc(emp.name)}</small></div>
+          <input type="text" placeholder="Search company or contact..." style="width:240px" value="${D.esc(ctx.dashVisitQ || '')}" oninput="IKAN_APP.setFilter('dashVisitQ', this.value, true)">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Company</th><th>Contact</th><th>Meeting Type</th><th>Channel</th><th>GPS</th><th>Action</th></tr></thead>
+            <tbody>
+              ${empVisits.slice(0, 25).map(v => `
+                <tr>
+                  <td style="white-space:nowrap">${D.fmtDate(v.date)}</td>
+                  <td><strong>${D.esc(v.companyName)}</strong><small style="display:block">${D.esc(v.companyType || '')}</small></td>
+                  <td>${D.esc(v.personName || '—')}</td>
+                  <td>${D.esc(v.meetingType)}</td>
+                  <td><span class="badge ${v.channel === 'Physical' ? 'badge-green' : 'badge-blue'}">${D.esc(v.channel)}</span></td>
+                  <td>${v.googleMapsLink ? `<a target="_blank" rel="noreferrer" href="${D.esc(v.googleMapsLink)}">Pin ↗</a>` : '—'}</td>
+                  <td><div class="row" style="gap:5px"><button type="button" class="btn-sm" onclick="IKAN_MGMT.viewVisitDetail('${D.esc(v.recordId)}')">View</button>${isAdmin ? `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditVisitModal('${D.esc(v.recordId)}')">Edit</button>` : ''}</div></td>
+                </tr>
+              `).join('') || `<tr><td colspan="7" class="muted">No visit reports found.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 5. LEAVE, TASKS & PRIVATE 1:1 CHAT (ALL ON THE SAME PAGE!) -->
+      <div class="grid-3">
+        <!-- Leave -->
+        <div class="card stack" style="align-content:start">
+          <div class="between">
+            <h3>5 · Leave (${lvSum.available}d avail)</h3>
+            ${isAdmin ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.openEditLeaveModal('')">+ Add</button>` : ''}
+          </div>
+          ${empLeaves.slice(0, 5).map(r => `
+            <div class="draft-card">
+              <div class="between"><strong>${D.esc(r.type)} (${r.days}d)</strong><span class="badge ${r.status === 'Approved' ? 'badge-green' : (r.status === 'Rejected' ? 'badge-red' : 'badge-amber')}">${D.esc(r.status)}</span></div>
+              <small style="display:block">${D.fmtDate(r.startDate)} – ${D.fmtDate(r.endDate)} · ${D.esc(r.reason)}</small>
+              ${canApprove && r.status === 'Pending' ? `<div class="row mt-12" style="margin-top:6px;gap:5px"><button type="button" class="btn-sm btn-green" onclick="IKAN_SALES.decideLeave('${r.id}','Approved')">Approve</button><button type="button" class="btn-sm btn-red" onclick="IKAN_SALES.decideLeave('${r.id}','Rejected')">Reject</button></div>` : ''}
+            </div>
+          `).join('') || `<small class="muted">No leave requests.</small>`}
+        </div>
+
+        <!-- Tasks -->
+        <div class="card stack" style="align-content:start">
+          <h3>6 · Tasks (${empTasks.length})</h3>
+          ${canAssign ? `
+            <form class="row" style="gap:6px" onsubmit="IKAN_MGMT.createTask(event)">
+              <input type="hidden" name="salespersonId" value="${D.esc(emp.id)}">
+              <input type="hidden" name="priority" value="High">
+              <input type="hidden" name="dueDate" value="${D.todayIso()}">
+              <input name="title" required placeholder="Quick assign task..." style="flex:1;padding:6px 9px;font-size:12.5px">
+              <button type="submit" class="btn-sm btn-primary">+</button>
+            </form>
+          ` : ''}
+          ${empTasks.slice(0, 5).map(t => `
+            <div class="draft-card">
+              <div class="between"><strong>${D.esc(t.title)}</strong><span class="badge ${t.status === 'Completed' ? 'badge-green' : 'badge-amber'}">${D.esc(t.status)}</span></div>
+              <div class="between" style="margin-top:5px">
+                <small>Due ${D.fmtDate(t.dueDate)}</small>
+                <div class="row" style="gap:4px">
+                  ${canAssign && t.status !== 'Completed' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.updateTaskStatus('${t.id}','Completed')">Done</button>` : ''}
+                  ${isAdmin ? `<button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditTaskModal('${t.id}')">Edit</button>` : ''}
+                </div>
+              </div>
+            </div>
+          `).join('') || `<small class="muted">No tasks assigned.</small>`}
+        </div>
+
+        <!-- Private 1:1 Chat -->
+        <div class="card stack" style="align-content:space-between">
+          <div class="between">
+            <h3>7 · Private 1:1 Chat</h3>
+            ${isAdmin && empMsgs.length ? `<button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.clearChatThread('${D.esc(emp.id)}')">Clear</button>` : ''}
+          </div>
+          <div class="chat-msgs" style="max-height:210px">
+            ${empMsgs.slice(-8).map(m => `
+              <div class="chat-bubble ${m.senderRole !== 'salesperson' ? 'me' : 'them'}" style="max-width:92%;padding:8px 11px;font-size:12.5px">
+                <div>${D.esc(m.text)}</div>
+                <span class="chat-time">${D.esc(m.at)}</span>
+              </div>
+            `).join('') || `<small class="muted">No messages yet.</small>`}
+          </div>
+          ${!isOwnerReadOnly ? `
+            <form class="row" style="gap:6px" onsubmit="IKAN_MGMT.sendChatMessage(event,'${D.esc(emp.id)}')">
+              <input name="text" required placeholder="Message ${D.esc(emp.name)}..." style="flex:1;padding:6px 9px;font-size:12.5px">
+              <button type="submit" class="btn-sm btn-red">Send</button>
+            </form>
+          ` : ''}
         </div>
       </div>
     `;
@@ -615,7 +934,7 @@
                     <td><div class="row" style="gap:7px">${S.avatarHtml(a.salespersonId, 'avatar-sm')}<strong>${D.esc(emp ? emp.name : a.salespersonId)}</strong></div></td>
                     <td>${D.esc(a.startTime)}</td>
                     <td>${D.esc(a.endTime || 'Active')}</td>
-                    <td>${a.lateMinutes > 0 ? `<span class="badge badge-red">${a.lateMinutes}m</span>` : '<span class="badge badge-green">0</span>'}</td>
+                    <td>${a.lateMinutes > 0 ? `<span class="badge badge-red">${D.fmtLate(a.lateMinutes)}</span>` : '<span class="badge badge-green">0</span>'}</td>
                     <td>${D.fmtDuration(s.office)}</td>
                     <td>${D.fmtDuration(s.outside)}</td>
                     <td>${s.fieldTrips}</td>
