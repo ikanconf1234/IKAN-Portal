@@ -188,10 +188,28 @@
 
     if (!inside && att.lastLat && att.lastLng && acc <= 85) {
       const step = D.distanceMetres(Number(att.lastLat), Number(att.lastLng), Number(lat), Number(lng));
-      if (step >= 25 && step < 15000) {
+      if (step >= 20 && step < 15000) {
         att.travelDistanceM = (att.travelDistanceM || 0) + step;
         const openTrip = (att.fieldTrips || []).find(t => !t.returnTime);
         if (openTrip) openTrip.distanceM = (openTrip.distanceM || 0) + step;
+      }
+    }
+
+    // Save full-day chronological travel route breadcrumb (every >= 20m move or >= 30s)
+    att.routePoints = att.routePoints || [];
+    const lastPt = att.routePoints[att.routePoints.length - 1];
+    const movedM = lastPt ? D.distanceMetres(Number(lastPt.lat), Number(lastPt.lng), Number(lat), Number(lng)) : 999;
+    if (isFirst || movedM >= 20 || (nowMs - LAST_GPS_LOG_AT >= 30000)) {
+      if (att.routePoints.length < 480) {
+        att.routePoints.push({
+          t: D.nowTimeHm(),
+          lat: Number(lat),
+          lng: Number(lng),
+          acc: Math.round(acc),
+          insideOffice: inside,
+          distM: dist,
+          label: inside ? 'IKAN Office' : `Field (${dist >= 1000 ? (dist / 1000).toFixed(1) + ' km' : dist + 'm'})`
+        });
       }
     }
 
@@ -255,11 +273,11 @@
       }
     }
 
-    if (isFirst || nowMs - LAST_GPS_LOG_AT >= 90000) {
+    if (isFirst || nowMs - LAST_GPS_LOG_AT >= 45000 || movedM >= 50) {
       const t = D.nowTimeHm();
       if (isFirst) att.events.push({ time: t, label: inside ? 'In office (Geofence verified)' : `Field location (${dist}m from office)`, mode: 'AUTO', status: inside ? 'In Office' : 'Field Work', lat, lng });
-      st.gpsLogs.unshift({ id: D.uid('gps'), salespersonId: user.id, date: today, time: t, lat, lng, accuracyM: Math.round(acc), insideOffice: inside, distanceM: dist, label: isFirst ? 'Start Work GPS' : (inside ? 'In office (auto)' : 'Field route (auto)') });
-      if (st.gpsLogs.length > 300) st.gpsLogs.length = 300;
+      st.gpsLogs.unshift({ id: D.uid('gps'), salespersonId: user.id, date: today, time: t, lat, lng, accuracyM: Math.round(acc), insideOffice: inside, distanceM: dist, label: isFirst ? 'Start Work GPS' : (inside ? 'In office (auto)' : 'Travel route point') });
+      if (st.gpsLogs.length > 600) st.gpsLogs.length = 600;
       LAST_GPS_LOG_AT = nowMs;
       D.saveState();
       if (global.IKAN_APP) global.IKAN_APP.render();
@@ -725,7 +743,7 @@
     st.attendance.unshift({
       id: D.uid('att'), salespersonId: user.id, date: D.todayIso(),
       startTime: t, endTime: '', lateMinutes: lateMins, workLocation: 'In office',
-      fieldTrips: [], detectedStops: [], personalDeductions: [],
+      fieldTrips: [], detectedStops: [], personalDeductions: [], routePoints: [],
       events: [{ time: t, label: 'Start Work' + (lateMins > 0 ? ` (${lateMins} min late)` : ' (On time)'), mode: 'MANUAL', status: 'In Office' }],
       outsideMinutes: 0, travelDistanceM: 0
     });

@@ -391,75 +391,143 @@
   }
 
   // =========================================================
-  // SECTION 38 — MANAGEMENT LIVE TRACKING
+  // SECTION 38 — FULL-DAY SAVED TRAVEL ROUTE MAP & LIVE TRACKING
   // =========================================================
+  function getDayRouteData(empId, dateIso) {
+    const st = D.getState();
+    const att = st.attendance.find(a => a.salespersonId === empId && a.date === dateIso) || null;
+    const savedPts = (att && Array.isArray(att.routePoints) ? att.routePoints : []).map(p => ({
+      time: p.t || '', lat: Number(p.lat), lng: Number(p.lng), acc: p.acc || 0, insideOffice: Boolean(p.insideOffice),
+      label: p.label || (p.insideOffice ? 'IKAN Office' : 'Route point'), kind: 'route'
+    }));
+    const dayLogs = (st.gpsLogs || []).filter(g => g.salespersonId === empId && g.date === dateIso && g.lat && g.lng)
+      .slice().reverse().map(g => ({
+        id: g.id, time: g.time || '', lat: Number(g.lat), lng: Number(g.lng), acc: g.accuracyM || 0,
+        insideOffice: Boolean(g.insideOffice), label: g.label || 'GPS Checkpoint', kind: 'log'
+      }));
+    const dayVisits = st.visits.filter(v => v.salespersonId === empId && v.date === dateIso && v.latitude && v.longitude)
+      .map(v => ({
+        time: (v.arrivalTime || (v.timestamp ? v.timestamp.slice(11, 16) : '')), lat: Number(v.latitude), lng: Number(v.longitude),
+        acc: 0, insideOffice: false, label: `Visit: ${v.companyName}`, kind: 'visit', recordId: v.recordId
+      }));
+
+    // Merge chronological breadcrumbs + visits (preserving full daily travel path)
+    const baseTrail = savedPts.length ? savedPts : dayLogs;
+    const combined = [...baseTrail, ...dayVisits].filter(p => !isNaN(p.lat) && !isNaN(p.lng));
+    combined.sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+
+    // Compute total travelled distance along chronological points
+    let calcDistM = att ? Number(att.travelDistanceM || 0) : 0;
+    if (calcDistM === 0 && combined.length >= 2) {
+      for (let i = 1; i < combined.length; i++) {
+        const d = D.distanceMetres(combined[i - 1].lat, combined[i - 1].lng, combined[i].lat, combined[i].lng);
+        if (d < 80000) calcDistM += d;
+      }
+    }
+    return { att, trail: combined, visits: dayVisits, logs: dayLogs, distanceKm: Number((calcDistM / 1000).toFixed(2)) };
+  }
+
   function renderLiveTracking(ctx) {
     const st = D.getState();
     const emps = D.getActiveEmployees();
-    const sel = ctx.liveEmpFilter || 'all';
-    const logs = st.gpsLogs.filter(g => sel === 'all' || g.salespersonId === sel);
-    const pins = [];
+    const selEmp = ctx.liveEmpFilter && emps.some(e => e.id === ctx.liveEmpFilter) ? ctx.liveEmpFilter : emps[0].id;
+    const emp = emps.find(e => e.id === selEmp) || emps[0];
+    const selDate = ctx.liveDate || D.todayIso();
+    const route = getDayRouteData(emp.id, selDate);
+    const status = D.getEmployeeStatus(emp.id);
 
-    emps.filter(e => sel === 'all' || e.id === sel).forEach(emp => {
-      const att = D.getTodayAttendance(emp.id);
-      if (att && att.lastLat && att.lastLng) {
-        pins.push({ lat: att.lastLat, lng: att.lastLng, label: emp.name + ' (Live)', color: '#16a34a' });
-      }
-    });
-    st.visits.filter(v => !v.archivedEmployee && (sel === 'all' || v.salespersonId === sel) && v.latitude && v.longitude).slice(0, 10).forEach(v => {
-      pins.push({ lat: v.latitude, lng: v.longitude, label: v.salespersonName + ': ' + v.companyName, color: '#2563eb' });
-    });
+    // Collect recent dates that have saved travel routes or geolocated visits for quick 1-click replay
+    const dateSet = new Set([D.todayIso()]);
+    st.attendance.filter(a => a.salespersonId === emp.id).forEach(a => dateSet.add(a.date));
+    st.visits.filter(v => v.salespersonId === emp.id && v.latitude && v.longitude).slice(0, 12).forEach(v => dateSet.add(v.date));
+    const recentDates = [...dateSet].sort((a, b) => b.localeCompare(a)).slice(0, 7);
+
+    const mapPins = route.trail.map((pt, idx) => ({
+      lat: pt.lat,
+      lng: pt.lng,
+      label: `${pt.time ? pt.time + ' · ' : ''}${pt.label}`,
+      color: pt.kind === 'visit' ? '#2563eb' : (idx === route.trail.length - 1 ? '#ca1933' : '#0f766e')
+    }));
 
     return `
+      <!-- Top Employee + Full-Day History Date Picker Bar -->
       <div class="card mb-16">
         <div class="between mb-12">
           <div>
-            <h2>Authorized Work-Period Live Tracking Map</h2>
-            <small>IKAN Office (${st.settings.officeLat}, ${st.settings.officeLng}) · Geofence ${st.settings.geofenceRadiusM}m · Tracking stops automatically on End Work &amp; Approved Leave</small>
+            <h2>Full-Day Travel Map &amp; Saved Route History</h2>
+            <small>Every route point travelled during work hours is saved automatically by date — pick any employee &amp; any date to replay their full day</small>
           </div>
           <div class="row">
-            ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.setFilter('adminTab','geofence');IKAN_APP.nav('settings')">Edit Geofence &amp; Office</button>` : ''}
-            <select aria-label="Filter employee on map" onchange="IKAN_APP.setFilter('liveEmpFilter', this.value)">
-              <option value="all">All Active Salespeople</option>
-              ${emps.map(e => `<option value="${e.id}" ${sel === e.id ? 'selected' : ''}>${D.esc(e.name)}</option>`).join('')}
-            </select>
+            ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.setFilter('adminTab','geofence');IKAN_APP.nav('settings')">Edit Geofence</button>` : ''}
+            <button type="button" class="btn-sm" onclick="IKAN_MGMT.exportDayRouteCsv('${D.esc(emp.id)}','${D.esc(selDate)}')">Export Day Route CSV</button>
           </div>
         </div>
-        ${renderStreetMapSlot('live-track-map', pins, 360)}
-      </div>
 
-      <div class="grid-3 mb-16">
-        ${emps.map(emp => {
-          const status = D.getEmployeeStatus(emp.id);
-          const att = D.getTodayAttendance(emp.id);
-          return `
-            <div class="card">
-              <div class="between mb-12">
-                <div class="row">${S.avatarHtml(emp.id, 'avatar')}<div><strong>${D.esc(emp.name)}</strong><small style="display:block">${D.esc(status.detail)}</small></div></div>
-                <span class="badge ${status.badge}">${D.esc(status.label)}</span>
-              </div>
-              <small style="display:block">Last Location: <strong>${D.esc((att && att.lastLocationLabel) || 'No live fix yet')}</strong></small>
-              <small style="display:block;margin-top:3px">Last Update: <strong>${D.esc((att && att.lastGpsAt) || '—')}</strong></small>
-              ${att && att.lastLat && att.lastLng ? `<a class="btn-sm" style="margin-top:10px;display:inline-flex" target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${att.lastLat},${att.lastLng}">Open Last Pin in Google Maps ↗</a>` : ''}
-            </div>
-          `;
-        }).join('')}
-      </div>
+        <div class="between" style="gap:12px">
+          <div class="row">
+            ${emps.map(e => `
+              <button type="button" class="${e.id === emp.id ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('liveEmpFilter','${e.id}')">
+                ${S.avatarHtml(e.id, 'avatar-sm')}<span>${D.esc(e.name)}</span>
+              </button>
+            `).join('')}
+          </div>
+          <div class="row">
+            <label style="font-size:12.5px;font-weight:700;color:var(--muted)">Travel Date:</label>
+            <input type="date" value="${D.esc(selDate)}" onchange="IKAN_APP.setFilter('liveDate', this.value)">
+          </div>
+        </div>
 
-      <div class="card">
-        <h2 class="mb-12">Recorded Work-Period GPS Checkpoints (${logs.length})</h2>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Date &amp; Time</th><th>Employee</th><th>Event</th><th>Geofence</th><th>Accuracy</th><th>Map</th>${ctx.user.role === 'admin' ? '<th>Admin</th>' : ''}</tr></thead>
-            <tbody>
-              ${logs.slice(0, 60).map(g => {
-                const emp = D.getAllEmployees().find(e => e.id === g.salespersonId);
-                return `<tr><td>${D.fmtDate(g.date)} ${D.esc(g.time)}</td><td><strong>${D.esc(emp ? emp.name : g.salespersonId)}</strong></td><td>${D.esc(g.label)}</td><td><span class="badge ${g.insideOffice ? 'badge-green' : 'badge-blue'}">${g.insideOffice ? 'Inside Office' : g.distanceM + 'm outside'}</span></td><td>${g.accuracyM ? '±' + g.accuracyM + 'm' : '—'}</td><td><a target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${g.lat},${g.lng}">Maps ↗</a></td>${ctx.user.role === 'admin' ? `<td><button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.deleteGpsLog('${D.esc(g.id)}')">Del</button></td>` : ''}</tr>`;
-              }).join('') || `<tr><td colspan="${ctx.user.role === 'admin' ? 7 : 6}" class="muted">No live GPS checkpoints captured yet. Existing geolocated customer visits are plotted on the map above.</td></tr>`}
-            </tbody>
-          </table>
+        <div class="row mt-12" style="gap:6px">
+          <small style="font-weight:700">Saved Travel Days (${D.esc(emp.name)}):</small>
+          ${recentDates.map(dt => `
+            <button type="button" class="btn-sm ${dt === selDate ? 'btn-red' : ''}" onclick="IKAN_APP.setFilter('liveDate','${dt}')">${dt === D.todayIso() ? 'Today' : D.fmtDate(dt)}</button>
+          `).join('')}
         </div>
       </div>
+
+      <!-- Full-Day Travel KPI Strip -->
+      <div class="grid-4 mb-16">
+        <div class="kpi-card"><span class="kpi-label">Current Status (${D.esc(emp.name)})</span><span class="kpi-val" style="font-size:19px">${D.esc(status.label)}</span><span class="kpi-sub">${D.esc(status.detail)}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Day Distance Travelled</span><span class="kpi-val" style="color:var(--blue-500)">${route.distanceKm} km</span><span class="kpi-sub">Date: ${D.fmtDate(selDate)}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Saved Route Points</span><span class="kpi-val">${route.trail.length}</span><span class="kpi-sub">${route.visits.length} geolocated customer visit(s)</span></div>
+        <div class="kpi-card"><span class="kpi-label">Field Trips</span><span class="kpi-val">${route.att ? (route.att.fieldTrips || []).length : 0}</span><span class="kpi-sub">${route.att ? `Shift ${route.att.startTime} – ${route.att.endTime || 'Active'}` : 'Historical visit route'}</span></div>
+      </div>
+
+      <!-- Interactive OpenStreetMap Full-Day Route Polyline + Chronological Travel Log -->
+      <div class="grid-asymmetric mb-16">
+        <div class="card">
+          <div class="between mb-12">
+            <div><h3>${D.esc(emp.name)}’s Travel Path — ${D.fmtDate(selDate)}</h3><small>Green circle: IKAN 100m Office · Dashed line: Full day travel route · Blue pins: Customer visits · Red pin: Last point</small></div>
+            <a class="btn-sm" target="_blank" rel="noreferrer" href="${D.esc(st.settings.officeMapsUrl)}">Google Maps ↗</a>
+          </div>
+          ${renderStreetMapSlot('live-track-map', mapPins, 380, true)}
+        </div>
+
+        <div class="card stack" style="align-content:start;max-height:470px;overflow-y:auto">
+          <div class="between">
+            <h3>Chronological Day Travel Log (${route.trail.length})</h3>
+            <small>${D.fmtDate(selDate)}</small>
+          </div>
+          ${route.trail.length ? `
+            <div class="timeline">
+              ${route.trail.map((pt, i) => `
+                <div class="timeline-row">
+                  <span class="timeline-time">${D.esc(pt.time || '#' + (i + 1))}</span>
+                  <span class="dot ${pt.kind === 'visit' ? 'dot-blue' : (pt.insideOffice ? 'dot-green' : 'dot-amber')}"></span>
+                  <div>
+                    <strong>${D.esc(pt.label)}</strong>
+                    <small style="display:block">${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}${pt.acc ? ' · ±' + pt.acc + 'm' : ''}</small>
+                  </div>
+                  <a class="btn-sm" target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${pt.lat},${pt.lng}">Map ↗</a>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<p class="muted" style="padding:20px 0">No GPS route saved for ${D.esc(emp.name)} on ${D.fmtDate(selDate)}. Select one of the <strong>Saved Travel Days</strong> chips above to view recorded routes.</p>`}
+        </div>
+      </div>
+
+      <!-- Field Trips Summary for Selected Day -->
+      ${renderFieldTrips(ctx)}
     `;
   }
 
@@ -2080,9 +2148,9 @@
   // REAL INTERACTIVE LEAFLET / OPENSTREETMAP ENGINE (With Offline SVG Fallback)
   // =========================================================
   let PENDING_MAPS = [];
-  function renderStreetMapSlot(domId, pins, height) {
+  function renderStreetMapSlot(domId, pins, height, fullTrail) {
     if (!global.L) return S.renderGeoMap(pins, { height: height || 320 });
-    PENDING_MAPS.push({ domId, pins: pins || [], height: height || 320 });
+    PENDING_MAPS.push({ domId, pins: pins || [], height: height || 320, fullTrail: Boolean(fullTrail) });
     return `<div id="${domId}" class="leaflet-host" style="height:${height || 320}px"></div>`;
   }
 
@@ -2094,7 +2162,7 @@
     const radM = Number(st.settings.geofenceRadiusM || 100);
     const batch = PENDING_MAPS.slice();
     PENDING_MAPS = [];
-    batch.forEach(({ domId, pins }) => {
+    batch.forEach(({ domId, pins, fullTrail }) => {
       const el = document.getElementById(domId);
       if (!el) return;
       try {
@@ -2103,17 +2171,26 @@
         global.L.circle([oLat, oLng], { radius: radM, color: '#16a34a', fillColor: '#16a34a', fillOpacity: 0.16, weight: 2 }).addTo(map);
         global.L.circleMarker([oLat, oLng], { radius: 8, color: '#fff', weight: 2, fillColor: '#16a34a', fillOpacity: 1 }).bindPopup('<strong>IKAN Office</strong> (' + radM + 'm geofence)').addTo(map);
         const latLngs = [[oLat, oLng]];
-        pins.filter(p => p.lat && p.lng && !isNaN(Number(p.lat))).slice(0, 14).forEach(p => {
+        const limit = fullTrail ? 250 : 14;
+        pins.filter(p => p.lat && p.lng && !isNaN(Number(p.lat))).slice(0, limit).forEach(p => {
           const ll = [Number(p.lat), Number(p.lng)];
           latLngs.push(ll);
-          global.L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: p.color || '#2563eb', fillOpacity: 1 }).bindPopup('<strong>' + D.esc(p.label || 'Visit') + '</strong>').addTo(map);
+          global.L.circleMarker(ll, { radius: fullTrail ? 6 : 7, color: '#fff', weight: 2, fillColor: p.color || '#2563eb', fillOpacity: 1 }).bindPopup('<strong>' + D.esc(p.label || 'Point') + '</strong>').addTo(map);
         });
         if (latLngs.length > 1) {
-          global.L.polyline(latLngs.slice(0, 7), { color: '#2563eb', weight: 3, dashArray: '6 6', opacity: 0.8 }).addTo(map);
+          global.L.polyline(fullTrail ? latLngs : latLngs.slice(0, 7), { color: '#2563eb', weight: 3.5, dashArray: fullTrail ? '' : '6 6', opacity: 0.85 }).addTo(map);
           map.fitBounds(latLngs, { padding: [26, 26], maxZoom: 14 });
         }
       } catch (e) { console.warn('Map init:', e); }
     });
+  }
+
+  function exportDayRouteCsv(empId, dateIso) {
+    const r = getDayRouteData(empId, dateIso);
+    const rows = [['Date', 'Time', 'Type', 'Location / Label', 'Latitude', 'Longitude', 'Accuracy (m)', 'Google Maps'], ...r.trail.map(pt => [
+      dateIso, pt.time, pt.kind, pt.label, pt.lat, pt.lng, pt.acc || '', `https://www.google.com/maps?q=${pt.lat},${pt.lng}`
+    ])];
+    downloadFile(`IKAN-Travel-Route-${empId}-${dateIso}.csv`, 'text/csv;charset=utf-8;', rows.map(x => x.map(c => `"${String(c || '').replace(/"/g, '""')}"`).join(',')).join('\r\n'));
   }
 
   // =========================================================
@@ -2386,7 +2463,7 @@
     deleteGpsLog, openEditFieldTripModal, saveEditedFieldTrip, deleteFieldTrip,
     openEditReviewModal, saveEditedReview, deleteReview,
     openEditLeaveModal, saveEditedLeave, deleteLeave, openEditTvModal, saveTvSettings,
-    mountLeafletMaps, renderProductsLibrary, addProduct, addProductDoc, openEditProductModal, saveEditedProduct, deleteProduct,
+    mountLeafletMaps, exportDayRouteCsv, renderProductsLibrary, addProduct, addProductDoc, openEditProductModal, saveEditedProduct, deleteProduct,
     renderIndividualChats, sendChatMessage
   };
 })(window);

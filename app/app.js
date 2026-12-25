@@ -1,4 +1,4 @@
-/* IKAN Sales & Employee Management System — 4-Portal Router & Sleek Executive Shell (v4) */
+/* IKAN Sales & Employee Management System — Ultra-Simple Top-Bar Full-Width Shell (Layout B) */
 (function (global) {
   'use strict';
 
@@ -18,6 +18,8 @@
     dashRep: 'adil',
     dashGraphMetric: 'sales',
     chatRep: 'adil',
+    liveEmpFilter: 'adil',
+    liveDate: D.todayIso(),
     salesEmp: 'adil',
     profileRange: 'Daily',
     profileDate: D.todayIso(),
@@ -37,63 +39,39 @@
     return 'overview';
   }
 
-  function getNavSections(user) {
+  // Ultra-Simple Top-Bar Groups (ONLY 5-6 clean buttons — ZERO sidebar clutter — EVERYTHING included!)
+  function getTopGroups(user) {
     const st = D.getState();
     const pendLeave = st.leaveRequests.filter(r => r.status === 'Pending').length;
     const openTasks = st.tasks.filter(t => !['Completed', 'Cancelled'].includes(t.status) && (user.role !== 'salesperson' || t.salespersonId === user.id)).length;
 
     if (D.PORTAL_MODE === 'accounts' || user.role === 'accounts') {
       return [
-        { section: 'ACCOUNTS', items: [{ id: 'accounts', label: 'Excel Sales Upload' }, { id: 'sales', label: 'Sales Performance' }] }
+        { id: 'accounts', label: 'Excel Sales Upload', pages: ['accounts'] },
+        { id: 'sales', label: 'Sales Performance', pages: ['sales'] }
       ];
     }
 
     if (user.role === 'salesperson') {
       return [
-        { section: 'DAILY WORK', items: [
-          { id: 'home', label: 'Home' },
-          { id: 'meetings', label: 'My Meetings' },
-          { id: 'attendance', label: 'My Attendance' },
-          { id: 'leave', label: 'Leave & Vacation' }
-        ]},
-        { section: 'FIELD & SALES', items: [
-          { id: 'products', label: 'Products & TDS' },
-          { id: 'chat', label: 'My Chat' },
-          { id: 'visits', label: 'My Visit Reports' },
-          { id: 'sales', label: 'My Sales Performance' },
-          { id: 'tasks', label: 'My Tasks', badge: openTasks || '' }
-        ]}
+        { id: 'home', label: 'Home', pages: ['home'] },
+        { id: 'meetings', label: 'Add Meeting', pages: ['meetings'] },
+        { id: 'attendance', label: 'Attendance & Leave', pages: ['attendance', 'leave'], subs: [['attendance', 'My Attendance'], ['leave', 'Leave & Vacation']] },
+        { id: 'sales', label: 'Sales & Visits', pages: ['sales', 'visits'], subs: [['sales', 'My Sales Performance'], ['visits', 'My Visit Reports']] },
+        { id: 'products', label: 'Tools & Chat', badge: openTasks || '', pages: ['products', 'chat', 'tasks'], subs: [['products', 'Products & TDS'], ['chat', 'My Chat'], ['tasks', 'My Tasks']] }
       ];
     }
 
-    // Management Executive Sidebar (Clean grouped sections!)
-    const sections = [
-      { section: 'CONTROL ROOM', items: [
-        { id: 'overview', label: 'Dashboard' },
-        { id: 'live', label: 'Live Tracking' },
-        { id: 'profiles', label: 'Employee Profiles' },
-        { id: 'visits', label: 'Visit Reports' },
-        { id: 'sales', label: 'Sales Performance' }
-      ]},
-      { section: 'OPERATIONS', items: [
-        { id: 'attendance', label: 'Attendance' },
-        { id: 'trips', label: 'Field Trips' },
-        { id: 'customers', label: 'Customer Database' },
-        { id: 'leave', label: 'Leave & Vacation', badge: pendLeave || '' },
-        { id: 'tasks', label: 'Task Management', badge: openTasks || '' },
-        { id: 'reviews', label: 'Sales Meeting Review' }
-      ]},
-      { section: 'TOOLS & CHAT', items: [
-        { id: 'products', label: 'Products & TDS' },
-        { id: 'chat', label: 'Individual Chats' },
-        { id: 'accounts', label: 'Accounts Upload History' },
-        { id: 'tv', label: 'Office TV Display' }
-      ]}
+    const groups = [
+      { id: 'overview', label: 'Dashboard', pages: ['overview'] },
+      { id: 'live', label: 'Live Map & Routes', pages: ['live', 'trips'], subs: [['live', 'Full-Day Route Map'], ['trips', 'Field Trips Log']] },
+      { id: 'profiles', label: 'Team & Attendance', badge: pendLeave || '', pages: ['profiles', 'attendance', 'leave'], subs: [['profiles', 'Employee Profiles'], ['attendance', 'Attendance Analytics'], ['leave', 'Leave & Vacation']] },
+      { id: 'visits', label: 'Visits & Sales', pages: ['visits', 'sales', 'customers', 'accounts'], subs: [['visits', 'Visit Reports'], ['sales', 'Sales Performance'], ['customers', 'Customer Database'], ['accounts', 'Accounts Uploads']] },
+      { id: 'tasks', label: 'Work & Tools', badge: openTasks || '', pages: ['tasks', 'reviews', 'products', 'chat'], subs: [['tasks', 'Task Management'], ['reviews', 'Sales Meeting Review'], ['products', 'Products & TDS'], ['chat', 'Individual Chats']] },
+      { id: 'tv', label: 'Office TV', pages: ['tv'] }
     ];
-    if (user.role === 'admin') {
-      sections.push({ section: 'ADMIN', items: [{ id: 'settings', label: 'Settings' }] });
-    }
-    return sections;
+    if (user.role === 'admin') groups.push({ id: 'settings', label: 'Settings', pages: ['settings'] });
+    return groups;
   }
 
   function renderPageBody() {
@@ -141,9 +119,10 @@
     M.stopTvTimers();
     if (CTX.user.role === 'salesperson') S.ensureAutoGps();
 
-    const sections = getNavSections(CTX.user);
-    const flatNav = sections.flatMap(s => s.items);
-    const activeNav = flatNav.find(n => n.id === CTX.page) || flatNav[0];
+    const groups = getTopGroups(CTX.user);
+    const activeGroup = groups.find(g => g.pages.includes(CTX.page)) || groups[0];
+    const activeSub = activeGroup.subs && activeGroup.subs.find(([id]) => id === CTX.page);
+    const pageTitle = activeSub ? activeSub[1] : activeGroup.label;
     const alerts = D.getSmartAlerts(CTX.user, S.getLiveGps());
     const st = D.getState();
     const portalTitle = {
@@ -155,62 +134,62 @@
 
     root.innerHTML = `
       <div class="app-shell">
-        <aside class="sidebar ${CTX.mobileMenu ? 'open' : ''}">
-          <div class="sidebar-head">
-            <div class="logo-box" style="padding:5px 9px">${S.logoHtml(22)}</div>
-            <div style="min-width:0">
-              <strong style="display:block;color:#fff;font-size:14px">${D.esc(portalTitle)}</strong>
-              <small style="color:#86a6c7;font-size:11px">IKAN Workspace</small>
-            </div>
-          </div>
-
-          <nav class="sidebar-nav" aria-label="Workspace navigation">
-            ${sections.map(sec => `
-              <div class="sidebar-section">${D.esc(sec.section)}</div>
-              ${sec.items.map(it => `
-                <button type="button" class="nav-item ${CTX.page === it.id ? 'active' : ''}" onclick="IKAN_APP.nav('${it.id}')">
-                  <span>${D.esc(it.label)}</span>
-                  ${it.badge ? `<span class="nav-badge">${it.badge}</span>` : ''}
-                </button>
-              `).join('')}
-            `).join('')}
-          </nav>
-
-          <div class="sidebar-profile">
-            ${CTX.user.role === 'salesperson' ? S.avatarHtml(CTX.user.id, 'avatar-sm') : `<span class="avatar-initials" style="width:34px;height:34px;font-size:12px">${D.esc((CTX.user.name || 'IK').slice(0, 2).toUpperCase())}</span>`}
-            <div style="min-width:0">
-              <strong style="display:block;font-size:13px">${D.esc(CTX.user.name)}</strong>
-              <small style="display:block;overflow:hidden;text-overflow:ellipsis">${D.esc(CTX.user.title || CTX.user.department || 'Authorized User')}</small>
-            </div>
-          </div>
-        </aside>
-
+        <!-- Ultra-Simple Single Top Navigation Bar (Zero Sidebar Clutter!) -->
         <header class="topbar">
           <div class="topbar-brand">
             <button type="button" class="topbar-btn mobile-menu-btn" onclick="IKAN_APP.toggleMenu()" aria-label="Toggle Menu">☰</button>
-            <span class="topbar-title">${D.esc(activeNav ? activeNav.label : portalTitle)}</span>
+            <div class="logo-box" style="padding:4px 8px">${S.logoHtml(22)}</div>
+            <span class="topbar-title hide-mobile">${D.esc(portalTitle)}</span>
           </div>
+
+          <nav class="topbar-nav" aria-label="Workspace navigation">
+            ${groups.map(g => `
+              <button type="button" class="nav-item ${activeGroup.id === g.id ? 'active' : ''}" onclick="IKAN_APP.nav('${g.id}')">
+                <span>${D.esc(g.label)}</span>
+                ${g.badge ? `<span class="nav-badge">${g.badge}</span>` : ''}
+              </button>
+            `).join('')}
+          </nav>
+
           <div class="topbar-meta">
-            <span class="topbar-pill hide-mobile">${st.settings.appsScriptUrl ? (st.syncPending ? 'Offline (Sync Queued)' : 'Cloud Synced' + (st.lastSyncAt ? ' · ' + D.esc(st.lastSyncAt) : '')) : 'Local Mode'}</span>
+            <span class="topbar-pill hide-mobile">${st.settings.appsScriptUrl ? (st.syncPending ? 'Offline' : 'Cloud Synced') : 'Local'}</span>
             <button type="button" class="topbar-btn" onclick="IKAN_APP.openNotifications()">Alerts (${alerts.length})</button>
             <button type="button" class="topbar-btn" onclick="IKAN_APP.logout()">Sign Out</button>
           </div>
         </header>
 
+        <!-- Clean Mobile Menu Drawer -->
+        <div class="mobile-drawer ${CTX.mobileMenu ? 'open' : ''}">
+          ${groups.map(g => `
+            <button type="button" class="nav-item ${activeGroup.id === g.id ? 'active' : ''}" onclick="IKAN_APP.nav('${g.id}')">
+              <span>${D.esc(g.label)}</span>
+              ${g.badge ? `<span class="nav-badge">${g.badge}</span>` : ''}
+            </button>
+          `).join('')}
+        </div>
+
         <main class="main-area" onclick="if(window.innerWidth<=960 && IKAN_APP.isMenuOpen()) IKAN_APP.toggleMenu(false)">
           <div class="page-header between">
             <div>
-              <div class="page-crumb">${D.esc(portalTitle)} · ${D.fmtDate(D.todayIso())}</div>
-              <h1>${D.esc(activeNav ? activeNav.label : 'Dashboard')}</h1>
+              <div class="page-crumb">${D.esc(portalTitle)} · ${D.esc(CTX.user.name)} · ${D.fmtDate(D.todayIso())}</div>
+              <h1>${D.esc(pageTitle)}</h1>
             </div>
           </div>
+
+          ${activeGroup.subs ? `
+            <div class="subtab-bar">
+              ${activeGroup.subs.map(([id, lbl]) => `
+                <button type="button" class="${CTX.page === id ? 'active' : ''}" onclick="IKAN_APP.nav('${id}')">${D.esc(lbl)}</button>
+              `).join('')}
+            </div>
+          ` : ''}
+
           ${renderPageBody()}
         </main>
       </div>
       <dialog id="ikan-modal"></dialog>
     `;
 
-    // Initialize interactive Leaflet street maps after DOM mounts
     if (M.mountLeafletMaps) M.mountLeafletMaps();
   }
 
