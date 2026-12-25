@@ -1,0 +1,9 @@
+{
+  "name": "IKAN Sales & Employee Management",
+  "short_name": "IKAN Portal",
+  "start_url": "./sales/",
+  "display": "standalone",
+  "background_color": "#0b1f34",
+  "theme_color": "#0b1f34",
+  "icons": []
+}
