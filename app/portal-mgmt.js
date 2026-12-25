@@ -344,7 +344,11 @@
                   <div class="timeline-row">
                     <span class="timeline-time">${D.esc(pt.time || '#' + (i + 1))}</span>
                     <span class="dot ${pt.kind === 'visit' ? 'dot-blue' : (pt.insideOffice ? 'dot-green' : 'dot-amber')}"></span>
-                    <div><strong>${D.esc(pt.label)}</strong><small style="display:block">${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}</small></div>
+                    <div>
+                      <strong>${D.esc(pt.label)}</strong>
+                      <small class="place-name" data-lat="${pt.lat}" data-lng="${pt.lng}" style="display:block;color:var(--navy-800);font-weight:600">📍 ${D.esc(pt.placeName || getCachedPlaceName(pt.lat, pt.lng) || 'Loading place name…')}</small>
+                      <small style="display:block;font-size:11px">${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}</small>
+                    </div>
                     <div class="row" style="gap:4px">
                       <a class="btn-sm" target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${pt.lat},${pt.lng}">Map ↗</a>
                       ${isAdmin ? (pt.kind === 'visit'
@@ -722,17 +726,17 @@
     const att = st.attendance.find(a => a.salespersonId === empId && a.date === dateIso) || null;
     const savedPts = (att && Array.isArray(att.routePoints) ? att.routePoints : []).map((p, idx) => ({
       time: p.t || '', lat: Number(p.lat), lng: Number(p.lng), acc: p.acc || 0, insideOffice: Boolean(p.insideOffice),
-      label: p.label || (p.insideOffice ? 'IKAN Office' : 'Route point'), kind: 'route', routeIdx: idx
+      label: p.label || (p.insideOffice ? 'IKAN Office' : 'Route point'), placeName: p.placeName || '', kind: 'route', routeIdx: idx
     }));
     const dayLogs = (st.gpsLogs || []).filter(g => g.salespersonId === empId && g.date === dateIso && g.lat && g.lng)
       .slice().reverse().map(g => ({
         id: g.id, time: g.time || '', lat: Number(g.lat), lng: Number(g.lng), acc: g.accuracyM || 0,
-        insideOffice: Boolean(g.insideOffice), label: g.label || 'GPS Checkpoint', kind: 'log'
+        insideOffice: Boolean(g.insideOffice), label: g.label || 'GPS Checkpoint', placeName: g.placeName || '', kind: 'log'
       }));
     const dayVisits = st.visits.filter(v => v.salespersonId === empId && v.date === dateIso && v.latitude && v.longitude)
       .map(v => ({
         time: (v.arrivalTime || (v.timestamp ? v.timestamp.slice(11, 16) : '')), lat: Number(v.latitude), lng: Number(v.longitude),
-        acc: 0, insideOffice: false, label: `Visit: ${v.companyName}`, kind: 'visit', recordId: v.recordId
+        acc: 0, insideOffice: false, label: `Visit: ${v.companyName}`, placeName: v.placeName || '', kind: 'visit', recordId: v.recordId
       }));
 
     // Merge chronological breadcrumbs + visits (preserving full daily travel path)
@@ -842,7 +846,8 @@
                   <span class="dot ${pt.kind === 'visit' ? 'dot-blue' : (pt.insideOffice ? 'dot-green' : 'dot-amber')}"></span>
                   <div>
                     <strong>${D.esc(pt.label)}</strong>
-                    <small style="display:block">${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}${pt.acc ? ' · ±' + pt.acc + 'm' : ''}</small>
+                    <small class="place-name" data-lat="${pt.lat}" data-lng="${pt.lng}" style="display:block;color:var(--navy-800);font-weight:600">📍 ${D.esc(pt.placeName || getCachedPlaceName(pt.lat, pt.lng) || 'Loading place name…')}</small>
+                    <small style="display:block;font-size:11px">${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}${pt.acc ? ' · ±' + pt.acc + 'm' : ''}</small>
                   </div>
                   <div class="row" style="gap:4px">
                     <a class="btn-sm" target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${pt.lat},${pt.lng}">Map ↗</a>
@@ -953,8 +958,11 @@
 
   function renderFieldTrips(ctx) {
     const st = D.getState();
+    const emps = D.getActiveEmployees();
+    const fEmp = ctx.tripEmpFilter || 'all';
     const trips = [];
     st.attendance.forEach(a => {
+      if (fEmp !== 'all' && a.salespersonId !== fEmp) return;
       const emp = D.getAllEmployees().find(e => e.id === a.salespersonId);
       (a.fieldTrips || []).forEach((tr, tIdx) => {
         const linkedVisits = st.visits.filter(v => v.salespersonId === a.salespersonId && v.date === a.date && v.fieldTripNumber === tr.tripNumber);
@@ -962,30 +970,83 @@
       });
     });
 
+    // Group real recorded geolocated customer visits by (employee + date) so Field Trips Log shows full historical field travel days
+    const oLat = Number(st.settings.officeLat || 25.1080264), oLng = Number(st.settings.officeLng || 55.2265437);
+    const dayMap = new Map();
+    st.visits.forEach(v => {
+      if (v.archivedEmployee || !v.latitude || !v.longitude) return;
+      if (fEmp !== 'all' && v.salespersonId !== fEmp) return;
+      const k = v.date + '|' + v.salespersonId;
+      if (!dayMap.has(k)) dayMap.set(k, { date: v.date, empId: v.salespersonId, empName: v.salespersonName, visits: [] });
+      dayMap.get(k).visits.push(v);
+    });
+    const histDays = [...dayMap.values()].map(d => {
+      let distM = 0, pLat = oLat, pLng = oLng;
+      d.visits.forEach(v => {
+        const la = Number(v.latitude), ln = Number(v.longitude);
+        if (!isNaN(la) && !isNaN(ln)) {
+          const step = D.distanceMetres(pLat, pLng, la, ln);
+          if (step < 120000) distM += step;
+          pLat = la; pLng = ln;
+        }
+      });
+      return { ...d, estKm: (distM / 1000).toFixed(1) };
+    }).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60);
+
     return `
-      <div class="card">
-        <div class="between mb-12">
-          <div><h2>Automatic Field Trips Log (${trips.length})</h2><small>Created automatically on office geofence departure and closed on office return</small></div>
+      <div class="stack">
+        <div class="card">
+          <div class="between mb-12">
+            <div><h2>Live Automatic Geofence Field Trips (${trips.length})</h2><small>Created automatically when an employee leaves the ${Number(st.settings.geofenceRadiusM || 50)}m IKAN office boundary and closed on return</small></div>
+            <div class="row" style="gap:6px">
+              <button type="button" class="btn-sm ${fEmp === 'all' ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('tripEmpFilter','all')">All Team</button>
+              ${emps.map(e => `<button type="button" class="btn-sm ${fEmp === e.id ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('tripEmpFilter','${e.id}')">${D.esc(e.name)}</button>`).join('')}
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Date</th><th>Employee</th><th>Trip #</th><th>Office Departure</th><th>Office Return</th><th>Duration</th><th>Est. Distance</th><th>Meetings</th><th>Route</th>${ctx.user.role === 'admin' ? '<th>Admin</th>' : ''}</tr></thead>
+              <tbody>
+                ${trips.map(tr => `
+                  <tr>
+                    <td>${D.fmtDate(tr.date)}</td>
+                    <td><div class="row" style="gap:7px">${S.avatarHtml(tr.empId, 'avatar-sm')}<strong>${D.esc(tr.empName)}</strong></div></td>
+                    <td><strong>FIELD TRIP ${String(tr.tripNumber).padStart(2, '0')}</strong></td>
+                    <td>${D.esc(tr.departTime)}</td>
+                    <td>${tr.returnTime ? D.esc(tr.returnTime) : '<span class="badge badge-blue">In Field</span>'}</td>
+                    <td>${D.fmtDuration(tr.returnTime ? tr.durationMins : D.minsBetween(tr.departTime, D.nowTimeHm()))}</td>
+                    <td>${((tr.distanceM || 0) / 1000).toFixed(2)} km</td>
+                    <td><span class="badge badge-green">${tr.visitsCount}</span></td>
+                    <td><button type="button" class="btn-sm btn-red" onclick="IKAN_APP.setFilter('liveEmpFilter','${tr.empId}');IKAN_APP.setFilter('liveDate','${tr.date}');IKAN_APP.nav('live')">▶ Replay</button></td>
+                    ${ctx.user.role === 'admin' ? `<td><button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditFieldTripModal('${D.esc(tr.attId)}',${tr.tripIdx})">Edit</button></td>` : ''}
+                  </tr>
+                `).join('') || `<tr><td colspan="${ctx.user.role === 'admin' ? 10 : 9}" class="muted">No live geofence trips recorded yet today. Live trips open automatically when an employee taps <strong>Start Work</strong> and leaves the ${Number(st.settings.geofenceRadiusM || 50)}m IKAN office geofence.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Date</th><th>Employee</th><th>Trip #</th><th>Office Departure</th><th>Office Return</th><th>Duration</th><th>Est. Distance</th><th>Meetings Logged</th>${ctx.user.role === 'admin' ? '<th>Admin</th>' : ''}</tr></thead>
-            <tbody>
-              ${trips.map(tr => `
-                <tr>
-                  <td>${D.fmtDate(tr.date)}</td>
-                  <td><div class="row" style="gap:7px">${S.avatarHtml(tr.empId, 'avatar-sm')}<strong>${D.esc(tr.empName)}</strong></div></td>
-                  <td><strong>FIELD TRIP ${String(tr.tripNumber).padStart(2, '0')}</strong></td>
-                  <td>${D.esc(tr.departTime)}</td>
-                  <td>${tr.returnTime ? D.esc(tr.returnTime) : '<span class="badge badge-blue">In Field</span>'}</td>
-                  <td>${D.fmtDuration(tr.returnTime ? tr.durationMins : D.minsBetween(tr.departTime, D.nowTimeHm()))}</td>
-                  <td>${((tr.distanceM || 0) / 1000).toFixed(2)} km</td>
-                  <td><span class="badge badge-green">${tr.visitsCount}</span></td>
-                  ${ctx.user.role === 'admin' ? `<td><button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditFieldTripModal('${D.esc(tr.attId)}',${tr.tripIdx})">Edit</button></td>` : ''}
-                </tr>
-              `).join('') || `<tr><td colspan="${ctx.user.role === 'admin' ? 9 : 8}" class="muted">No field trips recorded yet. Trips open automatically when an employee leaves the ${Number(st.settings.geofenceRadiusM || 50)}m IKAN office geofence.</td></tr>`}
-            </tbody>
-          </table>
+
+        <div class="card">
+          <div class="between mb-12">
+            <div><h2>Recorded Field Travel Days (${histDays.length})</h2><small>Real recorded customer-visit field days — click <strong>▶ Replay Route</strong> on any day to watch their Dubai road route</small></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Date</th><th>Employee</th><th>Customer Locations Visited</th><th>Visits</th><th>Est. Travel</th><th>Playback</th></tr></thead>
+              <tbody>
+                ${histDays.map(d => `
+                  <tr>
+                    <td style="white-space:nowrap"><strong>${D.fmtDate(d.date)}</strong></td>
+                    <td><div class="row" style="gap:7px">${S.avatarHtml(d.empId, 'avatar-sm')}<strong>${D.esc(d.empName)}</strong></div></td>
+                    <td>${d.visits.slice(0, 3).map(v => D.esc(v.companyName)).join(' · ')}${d.visits.length > 3 ? ` <span class="muted">+${d.visits.length - 3} more</span>` : ''}</td>
+                    <td><span class="badge badge-blue">${d.visits.length}</span></td>
+                    <td style="white-space:nowrap">${d.estKm} km</td>
+                    <td><button type="button" class="btn-sm btn-red" onclick="IKAN_APP.setFilter('liveEmpFilter','${d.empId}');IKAN_APP.setFilter('liveDate','${d.date}');IKAN_APP.nav('live')">▶ Replay Route</button></td>
+                  </tr>
+                `).join('') || `<tr><td colspan="6" class="muted">No geolocated field visits found for this filter.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     `;
@@ -2621,6 +2682,88 @@
         }
       } catch (e) { console.warn('Map init:', e); }
     });
+    hydratePlaceNames();
+  }
+
+  // Automatic English Place-Name Reverse Geocoding (OpenStreetMap Nominatim + localStorage cache)
+  const PLACE_CACHE_KEY = 'ikan_place_cache_v1';
+  let PLACE_CACHE = null;
+  function loadPlaceCache() {
+    if (PLACE_CACHE) return PLACE_CACHE;
+    try { PLACE_CACHE = JSON.parse(localStorage.getItem(PLACE_CACHE_KEY) || '{}') || {}; }
+    catch { PLACE_CACHE = {}; }
+    return PLACE_CACHE;
+  }
+  function savePlaceCache() {
+    try { localStorage.setItem(PLACE_CACHE_KEY, JSON.stringify(PLACE_CACHE || {})); } catch {}
+  }
+  function coordCacheKey(lat, lng) { return Number(lat).toFixed(4) + ',' + Number(lng).toFixed(4); }
+  function getCachedPlaceName(lat, lng) {
+    const la = Number(lat), ln = Number(lng);
+    if (isNaN(la) || isNaN(ln)) return '';
+    const st = D.getState();
+    const oLat = Number(st.settings.officeLat || 25.1080264), oLng = Number(st.settings.officeLng || 55.2265437);
+    const radM = Number(st.settings.geofenceRadiusM || 50);
+    if (D.distanceMetres(la, ln, oLat, oLng) <= Math.max(radM, 60)) return 'IKAN Office, Dubai';
+    return loadPlaceCache()[coordCacheKey(la, ln)] || '';
+  }
+  function formatNominatimAddress(data) {
+    if (!data) return '';
+    const a = data.address || {};
+    const parts = [
+      a.building || a.amenity || a.shop || a.office || a.mall || a.road || a.pedestrian || a.residential,
+      a.neighbourhood || a.suburb || a.quarter || a.city_district,
+      a.city || a.town || a.emirate || a.state
+    ].filter(Boolean);
+    const uniq = [];
+    parts.forEach(p => { if (!uniq.some(u => u.toLowerCase() === String(p).toLowerCase())) uniq.push(String(p)); });
+    if (uniq.length) return uniq.slice(0, 3).join(', ');
+    if (data.display_name) return String(data.display_name).split(',').slice(0, 3).map(s => s.trim()).join(', ');
+    return '';
+  }
+  let HYDRATE_TOKEN = 0;
+  function hydratePlaceNames() {
+    const nodes = Array.from(document.querySelectorAll('.place-name[data-lat][data-lng]'));
+    if (!nodes.length) return;
+    const token = ++HYDRATE_TOKEN;
+    const toFetch = [];
+    const seen = new Set();
+    nodes.forEach(el => {
+      const lat = Number(el.getAttribute('data-lat')), lng = Number(el.getAttribute('data-lng'));
+      if (isNaN(lat) || isNaN(lng)) return;
+      const cached = getCachedPlaceName(lat, lng);
+      if (cached) { el.textContent = '📍 ' + cached; return; }
+      const k = coordCacheKey(lat, lng);
+      if (!seen.has(k) && toFetch.length < 15) { seen.add(k); toFetch.push({ k, lat, lng }); }
+    });
+    if (!toFetch.length) return;
+    (async () => {
+      for (const item of toFetch) {
+        if (token !== HYDRATE_TOKEN) return;
+        try {
+          const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${item.lat.toFixed(6)}&lon=${item.lng.toFixed(6)}&zoom=17&addressdetails=1&accept-language=en`;
+          const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+          if (res.ok) {
+            const json = await res.json();
+            const nice = formatNominatimAddress(json);
+            if (nice) {
+              loadPlaceCache()[item.k] = nice;
+              savePlaceCache();
+              document.querySelectorAll('.place-name[data-lat][data-lng]').forEach(el => {
+                if (coordCacheKey(el.getAttribute('data-lat'), el.getAttribute('data-lng')) === item.k) {
+                  el.textContent = '📍 ' + nice;
+                }
+              });
+            }
+          }
+        } catch {}
+        await new Promise(r => setTimeout(r, 380));
+      }
+      // Replace any still-unresolved placeholders cleanly
+      document.querySelectorAll('.place-name[data-lat][data-lng]').forEach(el => {
+        if (el.textContent.includes('Loading place name')) el.textContent = '📍 Dubai, UAE';
+      });
+    })();
   }
 
   function renderPlaybackFrame(domId) {

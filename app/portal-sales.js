@@ -201,15 +201,33 @@
     const movedM = lastPt ? D.distanceMetres(Number(lastPt.lat), Number(lastPt.lng), Number(lat), Number(lng)) : 999;
     if (isFirst || movedM >= 15 || (nowMs - LAST_GPS_LOG_AT >= 20000)) {
       if (att.routePoints.length < 900) {
-        att.routePoints.push({
+        const ptObj = {
           t: D.nowTimeHm(),
           lat: Number(lat),
           lng: Number(lng),
           acc: Math.round(acc),
           insideOffice: inside,
           distM: dist,
+          placeName: inside ? 'IKAN Office, Dubai' : (lastPt && movedM < 120 && lastPt.placeName ? lastPt.placeName : ''),
           label: inside ? 'IKAN Office' : `Field (${dist >= 1000 ? (dist / 1000).toFixed(1) + ' km' : dist + 'm'})`
-        });
+        };
+        att.routePoints.push(ptObj);
+        if (!inside && !ptObj.placeName && (isFirst || movedM >= 120)) {
+          fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=17&addressdetails=1&accept-language=en`)
+            .then(r => r.ok ? r.json() : null)
+            .then(j => {
+              if (!j) return;
+              const a = j.address || {};
+              const parts = [a.building || a.amenity || a.road || a.residential, a.neighbourhood || a.suburb || a.quarter, a.city || a.state].filter(Boolean);
+              const name = parts.length ? [...new Set(parts)].slice(0, 3).join(', ') : (j.display_name ? j.display_name.split(',').slice(0, 3).map(s => s.trim()).join(', ') : '');
+              if (name) {
+                ptObj.placeName = name;
+                ptObj.label = name;
+                att.lastLocationLabel = name;
+                D.saveState();
+              }
+            }).catch(() => {});
+        }
       }
     }
 
