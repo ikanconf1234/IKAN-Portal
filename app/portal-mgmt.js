@@ -1,0 +1,1461 @@
+/* IKAN Management Portal, Wide-Screen Office TV Display & Hidden Admin Settings */
+(function (global) {
+  'use strict';
+
+  const D = global.IKAN_DATA;
+  const S = global.IKAN_SALES;
+
+  // =========================================================
+  // SECTION 37 — MANAGEMENT OVERVIEW
+  // =========================================================
+  function renderMgmtOverview(ctx) {
+    const st = D.getState();
+    const activeEmps = D.getActiveEmployees();
+    const today = D.todayIso();
+    const yr = ctx.selectedYear || '2026';
+
+    let onDuty = 0, inOffice = 0, inField = 0, onLeave = 0, notIn = 0, completed = 0, offline = 0, gpsOff = 0;
+    let todayTrips = 0, teamActual = 0, teamTarget = 0;
+
+    const empSnapshots = activeEmps.map(emp => {
+      const status = D.getEmployeeStatus(emp.id);
+      const att = D.getTodayAttendance(emp.id);
+      const sum = D.computeAttendanceSummary(att);
+      const mToday = st.visits.filter(v => v.salespersonId === emp.id && v.date === today).length;
+      const sales = D.getSalesMetrics(emp.id, yr, 'Full year');
+      if (sales.totalActual !== null) teamActual += sales.totalActual;
+      if (sales.totalTarget !== null) teamTarget += sales.totalTarget;
+      todayTrips += sum.fieldTrips;
+
+      if (status.code === 'office') { onDuty++; inOffice++; }
+      else if (status.code === 'field') { onDuty++; inField++; }
+      else if (status.code === 'leave') onLeave++;
+      else if (status.code === 'done') completed++;
+      else if (status.code === 'offline') offline++;
+      else if (status.code === 'gps_unavailable') { onDuty++; gpsOff++; }
+      else notIn++;
+
+      return { emp, status, att, sum, mToday, sales };
+    });
+
+    const todayVisits = st.visits.filter(v => !v.archivedEmployee && v.date === today);
+    const todayPhysical = todayVisits.filter(v => v.channel === 'Physical').length;
+    const pendingReports = (st.pendingReports || []).length;
+    const pendingTasks = st.tasks.filter(t => !['Completed', 'Cancelled'].includes(t.status)).length;
+    const pendingLeave = st.leaveRequests.filter(r => r.status === 'Pending').length;
+    const teamAch = teamTarget > 0 ? ((teamActual / teamTarget) * 100).toFixed(1) + '%' : 'Not Entered';
+
+    const mapPins = [];
+    empSnapshots.forEach(({ emp, att }) => {
+      if (att && att.lastLat && att.lastLng) {
+        mapPins.push({ lat: att.lastLat, lng: att.lastLng, label: emp.name + ' (Live)', color: '#16a34a' });
+      }
+    });
+    st.visits.filter(v => !v.archivedEmployee && v.latitude && v.longitude).slice(0, 8).forEach(v => {
+      mapPins.push({ lat: v.latitude, lng: v.longitude, label: v.salespersonName + ': ' + v.companyName, color: '#2563eb' });
+    });
+
+    return `
+      <!-- Top Status Summary Strip (Section 37) -->
+      <div class="grid-6 mb-16">
+        <div class="kpi-card"><span class="kpi-label">Active Team</span><span class="kpi-val">${activeEmps.length}</span><span class="kpi-sub">${onDuty} on duty · ${completed} done</span></div>
+        <div class="kpi-card"><span class="kpi-label">In Office / Field</span><span class="kpi-val" style="color:var(--green-700)">${inOffice} / ${inField}</span><span class="kpi-sub">${todayTrips} field trip(s) today</span></div>
+        <div class="kpi-card"><span class="kpi-label">Leave / Not In</span><span class="kpi-val">${onLeave} / ${notIn}</span><span class="kpi-sub">${offline} offline · ${gpsOff} GPS off</span></div>
+        <div class="kpi-card"><span class="kpi-label">Visits Today</span><span class="kpi-val">${todayVisits.length}</span><span class="kpi-sub">${todayPhysical} physical · ${pendingReports} draft(s)</span></div>
+        <div class="kpi-card"><span class="kpi-label">Pending Actions</span><span class="kpi-val" style="color:${pendingLeave + pendingTasks > 0 ? 'var(--red-600)' : 'var(--navy-900)'}">${pendingLeave + pendingTasks}</span><span class="kpi-sub">${pendingLeave} leave · ${pendingTasks} tasks</span></div>
+        <div class="kpi-card"><span class="kpi-label">Team Sales (${yr})</span><span class="kpi-val" style="color:var(--blue-500)">${teamAch}</span><span class="kpi-sub">${st.latestSalesUpdateDate ? 'Updated ' + D.fmtDate(st.latestSalesUpdateDate) : 'Awaiting upload'}</span></div>
+      </div>
+
+      <!-- Clickable Employee Photo Cards (Section 37) -->
+      <div class="between mb-12">
+        <div><h2>Sales Team Live Cards</h2><small>Click any employee card to open their full management profile &amp; unified activity timeline</small></div>
+        <div class="row">
+          <button type="button" class="btn-sm" onclick="IKAN_APP.nav('live')">Live Map →</button>
+          <button type="button" class="btn-sm btn-primary" onclick="IKAN_APP.nav('tv')">Office TV Display</button>
+        </div>
+      </div>
+      <div class="grid-3 mb-16">
+        ${empSnapshots.map(({ emp, status, att, sum, mToday, sales }) => `
+          <button type="button" class="emp-card" onclick="IKAN_MGMT.openEmployeeProfile('${emp.id}')">
+            <div class="between mb-12">
+              <div class="row">
+                ${S.avatarHtml(emp.id, 'avatar')}
+                <div>
+                  <strong style="font-size:15.5px;display:block;color:var(--navy-900)">${D.esc(emp.name)}</strong>
+                  <small>${D.esc(emp.email)}</small>
+                </div>
+              </div>
+              <span class="badge ${status.badge}"><span class="dot ${status.dot}"></span>${D.esc(status.label)}</span>
+            </div>
+            <div class="grid-2" style="gap:8px 12px;margin-bottom:10px;font-size:12.5px">
+              <div><small style="display:block">Check-In</small><strong>${att ? att.startTime : '—'}</strong></div>
+              <div><small style="display:block">Attendance</small><strong>${D.fmtDuration(sum.credited)}</strong></div>
+              <div><small style="display:block">Office / Field</small><strong>${D.fmtDuration(sum.office)} / ${D.fmtDuration(sum.outside)}</strong></div>
+              <div><small style="display:block">Trips / Meetings</small><strong>${sum.fieldTrips} / ${mToday}</strong></div>
+            </div>
+            <div class="between" style="border-top:1px solid #edf2f7;padding-top:9px;font-size:12px">
+              <span>${yr} Sales: <strong>${sales.achievement !== null ? sales.achievement.toFixed(1) + '%' : 'Not Entered'}</strong></span>
+              <span class="muted">${att && att.lastGpsAt ? 'GPS ' + D.esc(att.lastGpsAt) : D.esc(status.detail)}</span>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+
+      <!-- Live Work Map + Pending Queue -->
+      <div class="grid-asymmetric">
+        <div class="card">
+          <div class="between mb-12">
+            <div><h2>Authorized Live Tracking Map</h2><small>IKAN Office (${st.settings.geofenceRadiusM}m geofence) &amp; recorded customer GPS locations</small></div>
+            <button type="button" class="btn-sm" onclick="IKAN_APP.nav('live')">Full Live Tracking →</button>
+          </div>
+          ${S.renderGeoMap(mapPins)}
+        </div>
+
+        <div class="card stack" style="align-content:start">
+          <div class="between">
+            <h2>Recent Submitted Visits</h2>
+            <button type="button" class="btn-sm" onclick="IKAN_APP.nav('visits')">All ${st.visits.filter(v => !v.archivedEmployee).length} Visits →</button>
+          </div>
+          ${st.visits.filter(v => !v.archivedEmployee).slice(0, 5).map(v => `
+            <div class="draft-card" onclick="IKAN_MGMT.viewVisitDetail('${D.esc(v.recordId)}')">
+              <div class="between">
+                <div class="row" style="gap:7px">${S.avatarHtml(v.salespersonId, 'avatar-sm')}<strong>${D.esc(v.companyName)}</strong></div>
+                <span class="badge badge-blue">${D.fmtDate(v.date)}</span>
+              </div>
+              <small style="display:block;margin-top:4px">${D.esc(v.salespersonName)} · ${D.esc(v.meetingType)} (${D.esc(v.channel)})</small>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================
+  // SECTION 39 — INDIVIDUAL EMPLOYEE MANAGEMENT PROFILE & UNIFIED TIMELINE
+  // =========================================================
+  function renderEmployeeProfiles(ctx) {
+    const st = D.getState();
+    const emps = ctx.showArchivedEmps ? D.getAllEmployees() : D.getActiveEmployees();
+    const focusId = ctx.selectedPerson && emps.some(e => e.id === ctx.selectedPerson) ? ctx.selectedPerson : emps[0].id;
+    const emp = emps.find(e => e.id === focusId) || emps[0];
+    const status = D.getEmployeeStatus(emp.id);
+    const rangeMode = ctx.profileRange || 'Daily';
+    const refDate = ctx.profileDate || D.todayIso();
+    const customFrom = ctx.profileFrom || refDate;
+    const customTo = ctx.profileTo || refDate;
+
+    const inRange = iso => {
+      if (!iso) return false;
+      const d = iso.slice(0, 10);
+      if (rangeMode === 'Daily') return d === refDate;
+      if (rangeMode === 'Weekly') {
+        const end = Date.parse(refDate + 'T00:00:00Z'), start = end - 6 * 86400000, cur = Date.parse(d + 'T00:00:00Z');
+        return cur >= start && cur <= end;
+      }
+      if (rangeMode === 'Monthly') return d.slice(0, 7) === refDate.slice(0, 7);
+      if (rangeMode === 'Quarterly') {
+        const yr = refDate.slice(0, 4), q = Math.floor((Number(refDate.slice(5, 7)) - 1) / 3);
+        const m = Number(d.slice(5, 7)) - 1;
+        return d.startsWith(yr) && Math.floor(m / 3) === q;
+      }
+      if (rangeMode === 'Yearly') return d.slice(0, 4) === refDate.slice(0, 4);
+      return d >= customFrom && d <= customTo;
+    };
+
+    const empAtt = st.attendance.filter(a => a.salespersonId === emp.id && inRange(a.date)).sort((a, b) => b.date.localeCompare(a.date));
+    const empVisits = st.visits.filter(v => v.salespersonId === emp.id && inRange(v.date));
+    const allEmpVisits = st.visits.filter(v => v.salespersonId === emp.id);
+    const sales = D.getSalesMetrics(emp.id, ctx.selectedYear || '2026', 'Full year');
+    const lv = D.getLeaveSummary(emp.id, '2027');
+    const empTasks = st.tasks.filter(t => t.salespersonId === emp.id);
+    const dayAtt = st.attendance.find(a => a.salespersonId === emp.id && a.date === refDate) || empAtt[0] || null;
+    const daySum = D.computeAttendanceSummary(dayAtt);
+    const canApprove = ctx.user.role === 'admin' || Boolean(ctx.user.canApproveAttendance);
+
+    return `
+      <!-- Employee Selector Bar -->
+      <div class="card mb-16">
+        <div class="between">
+          <div class="row">
+            ${emps.map(e => `
+              <button type="button" class="${e.id === emp.id ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('selectedPerson','${e.id}')">
+                ${S.avatarHtml(e.id, 'avatar-sm')}
+                <span>${D.esc(e.name)}${e.archived ? ' (Archived)' : ''}</span>
+              </button>
+            `).join('')}
+          </div>
+          <label class="row" style="font-size:13px;cursor:pointer">
+            <input type="checkbox" ${ctx.showArchivedEmps ? 'checked' : ''} style="width:auto" onchange="IKAN_APP.setFilter('showArchivedEmps', this.checked)">
+            Show Archived Employee (Essam)
+          </label>
+        </div>
+      </div>
+
+      <!-- Profile Header & Period Filter -->
+      <div class="card card-dark between mb-16">
+        <div class="row">
+          ${S.avatarHtml(emp.id, 'avatar-lg')}
+          <div>
+            <div class="row" style="gap:8px">
+              <h2 style="font-size:22px">${D.esc(emp.name)}</h2>
+              <span class="badge ${emp.archived ? 'badge-slate' : status.badge}">${emp.archived ? 'Inactive / Archived' : D.esc(status.label)}</span>
+            </div>
+            <small>${D.esc(emp.department)} · ${D.esc(emp.email)} · Joined ${D.fmtDate(emp.joiningDate)}</small>
+          </div>
+        </div>
+        <div class="row">
+          <select aria-label="Period filter" onchange="IKAN_APP.setFilter('profileRange', this.value)">
+            ${['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly', 'Custom'].map(m => `<option ${rangeMode === m ? 'selected' : ''}>${m}</option>`).join('')}
+          </select>
+          ${rangeMode === 'Custom' ? `
+            <input type="date" value="${D.esc(customFrom)}" onchange="IKAN_APP.setFilter('profileFrom', this.value)">
+            <input type="date" value="${D.esc(customTo)}" onchange="IKAN_APP.setFilter('profileTo', this.value)">
+          ` : `<input type="date" value="${D.esc(refDate)}" onchange="IKAN_APP.setFilter('profileDate', this.value)">`}
+        </div>
+      </div>
+
+      <!-- Individual Metrics Strip -->
+      <div class="grid-4 mb-16">
+        <div class="kpi-card"><span class="kpi-label">Credited Attendance</span><span class="kpi-val">${D.fmtDuration(daySum.credited)}</span><span class="kpi-sub">Office ${D.fmtDuration(daySum.office)} · Outside ${D.fmtDuration(daySum.outside)}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Visits (${rangeMode})</span><span class="kpi-val">${empVisits.length}</span><span class="kpi-sub">${allEmpVisits.length} lifetime visits recorded</span></div>
+        <div class="kpi-card"><span class="kpi-label">Sales (${ctx.selectedYear || '2026'})</span><span class="kpi-val" style="color:var(--blue-500)">${sales.achievement !== null ? sales.achievement.toFixed(1) + '%' : 'Not Entered'}</span><span class="kpi-sub">${sales.totalActual !== null ? D.fmtAed(sales.totalActual) : 'Awaiting accounts upload'}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Annual Leave / Tasks</span><span class="kpi-val">${lv.available}d</span><span class="kpi-sub">${empTasks.filter(t => !['Completed', 'Cancelled'].includes(t.status)).length} open task(s)</span></div>
+      </div>
+
+      <!-- Unified Activity Timeline + Personal Absence Verification (Sections 20 & 23) -->
+      <div class="grid-asymmetric mb-16">
+        <div class="card">
+          <div class="between mb-12">
+            <div><h2>Unified Activity Timeline (${dayAtt ? D.fmtDate(dayAtt.date) : D.fmtDate(refDate)})</h2><small>Chronological manual actions, automatic geofence events &amp; visit reports</small></div>
+            ${dayAtt && canApprove ? `<button type="button" class="btn-sm" onclick="IKAN_MGMT.openPersonalAbsenceModal('${dayAtt.id}')">+ Personal Absence Adjustment</button>` : ''}
+          </div>
+          ${dayAtt && (dayAtt.events || []).length ? `
+            <div class="timeline">
+              ${dayAtt.events.map(ev => `
+                <div class="timeline-row">
+                  <span class="timeline-time">${D.esc(ev.time)}</span>
+                  <span class="dot ${ev.mode === 'AUTO' ? 'dot-green' : (ev.mode === 'CORRECTION' ? 'dot-amber' : 'dot-blue')}"></span>
+                  <div>
+                    <strong>${D.esc(ev.label)}</strong>
+                    ${ev.durationMins ? ` <span class="badge badge-slate">${ev.durationMins}m</span>` : ''}
+                    ${ev.lat && ev.lng ? ` <a target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${ev.lat},${ev.lng}" style="font-size:11.5px">Map ↗</a>` : ''}
+                  </div>
+                  <span class="badge ${ev.mode === 'AUTO' ? 'badge-green' : (ev.mode === 'CORRECTION' ? 'badge-amber' : 'badge-blue')}">${D.esc(ev.mode)}</span>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<p class="muted" style="padding:14px 0">No attendance events recorded for ${D.esc(emp.name)} on ${D.fmtDate(refDate)}.</p>`}
+
+          ${dayAtt && (dayAtt.personalDeductions || []).length ? `
+            <div style="border-top:1px solid var(--border);margin-top:14px;padding-top:12px">
+              <h3 class="mb-12">Personal Absence Adjustments (Section 20)</h3>
+              ${dayAtt.personalDeductions.map(p => `
+                <div class="draft-card mb-12 between">
+                  <div>
+                    <strong>${p.durationMins} min · ${D.esc(p.reason)}</strong>
+                    <small style="display:block">Explanation: ${D.esc(p.explanation || '—')} · ${p.approvedBy ? 'Approved by ' + D.esc(p.approvedBy) : 'Awaiting approval'}</small>
+                  </div>
+                  <div class="row" style="gap:6px">
+                    <span class="badge ${p.status === 'Approved' ? 'badge-green' : (p.status === 'Rejected' ? 'badge-red' : 'badge-amber')}">${D.esc(p.status)}</span>
+                    ${canApprove && p.status === 'Pending' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.decidePersonalAbsence('${dayAtt.id}','${p.id}','Approved')">Approve</button><button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.decidePersonalAbsence('${dayAtt.id}','${p.id}','Rejected')">Reject</button>` : ''}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="card stack" style="align-content:start">
+          <h2>Field Trips &amp; Attendance Summary</h2>
+          ${dayAtt && (dayAtt.fieldTrips || []).length ? dayAtt.fieldTrips.map(tr => `
+            <div class="draft-card">
+              <div class="between"><strong>FIELD TRIP ${String(tr.tripNumber).padStart(2, '0')}</strong><span class="badge ${tr.returnTime ? 'badge-green' : 'badge-blue'}">${tr.returnTime ? 'Closed' : 'Active'}</span></div>
+              <small>Departure: ${D.esc(tr.departTime)} · Return: ${D.esc(tr.returnTime || 'In field')} · Est. ${((tr.distanceM || 0) / 1000).toFixed(2)} km</small>
+            </div>
+          `).join('') : `<p class="muted">No field trips logged on ${D.fmtDate(refDate)}.</p>`}
+          <div style="border-top:1px solid var(--border);padding-top:12px">
+            <div class="between" style="padding:5px 0"><span>Gross Attendance</span><strong>${D.fmtDuration(daySum.gross)}</strong></div>
+            <div class="between" style="padding:5px 0"><span>Approved Personal Deductions</span><strong>${D.fmtDuration(daySum.personalDeduction)}</strong></div>
+            <div class="between" style="padding:5px 0"><span>Credited Attendance</span><strong style="color:var(--green-700)">${D.fmtDuration(daySum.credited)}</strong></div>
+            <div class="between" style="padding:5px 0"><span>Additional Duration</span><strong>${D.fmtDuration(daySum.additional)}</strong></div>
+            <div class="between" style="padding:5px 0"><span>Attendance Shortfall</span><strong>${D.fmtDuration(daySum.shortfall)}</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Historical Visits in Period -->
+      <div class="card">
+        <h2 class="mb-12">Submitted Visits for ${D.esc(emp.name)} (${rangeMode}: ${empVisits.length})</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Company</th><th>Type</th><th>Contact</th><th>Meeting Type</th><th>Channel</th><th>Action</th></tr></thead>
+            <tbody>
+              ${empVisits.slice(0, 40).map(v => `
+                <tr>
+                  <td style="white-space:nowrap">${D.fmtDate(v.date)}</td>
+                  <td><strong>${D.esc(v.companyName)}</strong></td>
+                  <td>${D.esc(v.companyType || '—')}</td>
+                  <td>${D.esc(v.personName || '—')}</td>
+                  <td>${D.esc(v.meetingType)}</td>
+                  <td><span class="badge badge-blue">${D.esc(v.channel)}</span></td>
+                  <td><button type="button" class="btn-sm" onclick="IKAN_MGMT.viewVisitDetail('${D.esc(v.recordId)}')">Open</button></td>
+                </tr>
+              `).join('') || `<tr><td colspan="7" class="muted">No visits recorded in this selected period. Try switching to Yearly or viewing all visits.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================
+  // SECTION 38 — MANAGEMENT LIVE TRACKING
+  // =========================================================
+  function renderLiveTracking(ctx) {
+    const st = D.getState();
+    const emps = D.getActiveEmployees();
+    const sel = ctx.liveEmpFilter || 'all';
+    const logs = st.gpsLogs.filter(g => sel === 'all' || g.salespersonId === sel);
+    const pins = [];
+
+    emps.filter(e => sel === 'all' || e.id === sel).forEach(emp => {
+      const att = D.getTodayAttendance(emp.id);
+      if (att && att.lastLat && att.lastLng) {
+        pins.push({ lat: att.lastLat, lng: att.lastLng, label: emp.name + ' (Live)', color: '#16a34a' });
+      }
+    });
+    st.visits.filter(v => !v.archivedEmployee && (sel === 'all' || v.salespersonId === sel) && v.latitude && v.longitude).slice(0, 10).forEach(v => {
+      pins.push({ lat: v.latitude, lng: v.longitude, label: v.salespersonName + ': ' + v.companyName, color: '#2563eb' });
+    });
+
+    return `
+      <div class="card mb-16">
+        <div class="between mb-12">
+          <div>
+            <h2>Authorized Work-Period Live Tracking Map</h2>
+            <small>IKAN Office (${st.settings.officeLat}, ${st.settings.officeLng}) · Geofence ${st.settings.geofenceRadiusM}m · Tracking stops automatically on End Work &amp; Approved Leave</small>
+          </div>
+          <select aria-label="Filter employee on map" onchange="IKAN_APP.setFilter('liveEmpFilter', this.value)">
+            <option value="all">All Active Salespeople</option>
+            ${emps.map(e => `<option value="${e.id}" ${sel === e.id ? 'selected' : ''}>${D.esc(e.name)}</option>`).join('')}
+          </select>
+        </div>
+        ${S.renderGeoMap(pins, { height: 340 })}
+      </div>
+
+      <div class="grid-3 mb-16">
+        ${emps.map(emp => {
+          const status = D.getEmployeeStatus(emp.id);
+          const att = D.getTodayAttendance(emp.id);
+          return `
+            <div class="card">
+              <div class="between mb-12">
+                <div class="row">${S.avatarHtml(emp.id, 'avatar')}<div><strong>${D.esc(emp.name)}</strong><small style="display:block">${D.esc(status.detail)}</small></div></div>
+                <span class="badge ${status.badge}">${D.esc(status.label)}</span>
+              </div>
+              <small style="display:block">Last Location: <strong>${D.esc((att && att.lastLocationLabel) || 'No live fix yet')}</strong></small>
+              <small style="display:block;margin-top:3px">Last Update: <strong>${D.esc((att && att.lastGpsAt) || '—')}</strong></small>
+              ${att && att.lastLat && att.lastLng ? `<a class="btn-sm" style="margin-top:10px;display:inline-flex" target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${att.lastLat},${att.lastLng}">Open Last Pin in Google Maps ↗</a>` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="card">
+        <h2 class="mb-12">Recorded Work-Period GPS Checkpoints (${logs.length})</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date &amp; Time</th><th>Employee</th><th>Event</th><th>Geofence</th><th>Accuracy</th><th>Map</th></tr></thead>
+            <tbody>
+              ${logs.slice(0, 60).map(g => {
+                const emp = D.getAllEmployees().find(e => e.id === g.salespersonId);
+                return `<tr><td>${D.fmtDate(g.date)} ${D.esc(g.time)}</td><td><strong>${D.esc(emp ? emp.name : g.salespersonId)}</strong></td><td>${D.esc(g.label)}</td><td><span class="badge ${g.insideOffice ? 'badge-green' : 'badge-blue'}">${g.insideOffice ? 'Inside Office' : g.distanceM + 'm outside'}</span></td><td>${g.accuracyM ? '±' + g.accuracyM + 'm' : '—'}</td><td><a target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${g.lat},${g.lng}">Maps ↗</a></td></tr>`;
+              }).join('') || `<tr><td colspan="6" class="muted">No live GPS checkpoints captured yet. Existing geolocated customer visits are plotted on the map above.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================
+  // SECTION 24 & 18 — ATTENDANCE ANALYTICS & FIELD TRIPS
+  // =========================================================
+  function renderAttendanceAnalytics(ctx) {
+    const st = D.getState();
+    const emps = D.getActiveEmployees();
+    const period = ctx.attPeriod || 'Monthly';
+    const refDate = ctx.attDate || D.todayIso();
+    const selEmp = ctx.attEmp || 'all';
+
+    const matchPeriod = iso => {
+      if (!iso) return false;
+      if (period === 'Daily') return iso === refDate;
+      if (period === 'Monthly') return iso.slice(0, 7) === refDate.slice(0, 7);
+      if (period === 'Yearly') return iso.slice(0, 4) === refDate.slice(0, 4);
+      const end = Date.parse(refDate + 'T00:00:00Z'), start = end - 6 * 86400000, cur = Date.parse(iso + 'T00:00:00Z');
+      return cur >= start && cur <= end;
+    };
+
+    const rows = st.attendance.filter(a => (selEmp === 'all' || a.salespersonId === selEmp) && matchPeriod(a.date)).sort((a, b) => b.date.localeCompare(a.date));
+    let totCredited = 0, totOffice = 0, totOutside = 0, totLate = 0, totTrips = 0;
+    rows.forEach(a => {
+      const s = D.computeAttendanceSummary(a);
+      totCredited += s.credited; totOffice += s.office; totOutside += s.outside; totTrips += s.fieldTrips;
+      if (a.lateMinutes > 0) totLate++;
+    });
+
+    return `
+      <div class="card mb-16">
+        <div class="between">
+          <div class="row">
+            <select onchange="IKAN_APP.setFilter('attEmp', this.value)">
+              <option value="all">All Active Employees</option>
+              ${emps.map(e => `<option value="${e.id}" ${selEmp === e.id ? 'selected' : ''}>${D.esc(e.name)}</option>`).join('')}
+            </select>
+            <select onchange="IKAN_APP.setFilter('attPeriod', this.value)">
+              ${['Daily', 'Weekly', 'Monthly', 'Yearly'].map(p => `<option ${period === p ? 'selected' : ''}>${p}</option>`).join('')}
+            </select>
+            <input type="date" value="${D.esc(refDate)}" onchange="IKAN_APP.setFilter('attDate', this.value)">
+          </div>
+          <div class="row">
+            <button type="button" class="btn-sm" onclick="IKAN_MGMT.exportAttendanceCsv()">Export CSV</button>
+            <button type="button" class="btn-sm btn-primary" onclick="window.print()">Print / PDF</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-4 mb-16">
+        <div class="kpi-card"><span class="kpi-label">Present Shifts</span><span class="kpi-val">${rows.length}</span><span class="kpi-sub">${totLate} late arrival(s) (&gt; 07:15)</span></div>
+        <div class="kpi-card"><span class="kpi-label">Credited Hours</span><span class="kpi-val" style="color:var(--green-700)">${D.fmtDuration(totCredited)}</span><span class="kpi-sub">9h 30m standard/day</span></div>
+        <div class="kpi-card"><span class="kpi-label">Office / Outside</span><span class="kpi-val" style="font-size:21px">${D.fmtDuration(totOffice)} / ${D.fmtDuration(totOutside)}</span><span class="kpi-sub">Flexible lunch included</span></div>
+        <div class="kpi-card"><span class="kpi-label">Field Trips</span><span class="kpi-val">${totTrips}</span><span class="kpi-sub">Auto geofence detected</span></div>
+      </div>
+
+      <div class="card">
+        <h2 class="mb-12">Attendance Sessions (${period})</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Employee</th><th>Start</th><th>End</th><th>Late</th><th>Office</th><th>Outside</th><th>Trips</th><th>Credited</th><th>Additional / Shortfall</th></tr></thead>
+            <tbody>
+              ${rows.map(a => {
+                const emp = D.getAllEmployees().find(e => e.id === a.salespersonId);
+                const s = D.computeAttendanceSummary(a);
+                return `
+                  <tr>
+                    <td>${D.fmtDate(a.date)}</td>
+                    <td><div class="row" style="gap:7px">${S.avatarHtml(a.salespersonId, 'avatar-sm')}<strong>${D.esc(emp ? emp.name : a.salespersonId)}</strong></div></td>
+                    <td>${D.esc(a.startTime)}</td>
+                    <td>${D.esc(a.endTime || 'Active')}</td>
+                    <td>${a.lateMinutes > 0 ? `<span class="badge badge-red">${a.lateMinutes}m</span>` : '<span class="badge badge-green">0</span>'}</td>
+                    <td>${D.fmtDuration(s.office)}</td>
+                    <td>${D.fmtDuration(s.outside)}</td>
+                    <td>${s.fieldTrips}</td>
+                    <td><strong>${D.fmtDuration(s.credited)}</strong></td>
+                    <td>${s.additional > 0 ? `<span class="badge badge-green">+${D.fmtDuration(s.additional)}</span>` : (s.shortfall > 0 ? `<span class="badge badge-amber">-${D.fmtDuration(s.shortfall)}</span>` : '—')}</td>
+                  </tr>
+                `;
+              }).join('') || `<tr><td colspan="10" class="muted">No attendance records in this period yet.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderFieldTrips(ctx) {
+    const st = D.getState();
+    const trips = [];
+    st.attendance.forEach(a => {
+      const emp = D.getAllEmployees().find(e => e.id === a.salespersonId);
+      (a.fieldTrips || []).forEach(tr => {
+        const linkedVisits = st.visits.filter(v => v.salespersonId === a.salespersonId && v.date === a.date && v.fieldTripNumber === tr.tripNumber);
+        trips.push({ date: a.date, empId: a.salespersonId, empName: emp ? emp.name : a.salespersonId, ...tr, visitsCount: linkedVisits.length });
+      });
+    });
+
+    return `
+      <div class="card">
+        <div class="between mb-12">
+          <div><h2>Automatic Field Trips Log (${trips.length})</h2><small>Created automatically on office geofence departure and closed on office return</small></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Employee</th><th>Trip #</th><th>Office Departure</th><th>Office Return</th><th>Duration</th><th>Est. Distance</th><th>Meetings Logged</th></tr></thead>
+            <tbody>
+              ${trips.map(tr => `
+                <tr>
+                  <td>${D.fmtDate(tr.date)}</td>
+                  <td><div class="row" style="gap:7px">${S.avatarHtml(tr.empId, 'avatar-sm')}<strong>${D.esc(tr.empName)}</strong></div></td>
+                  <td><strong>FIELD TRIP ${String(tr.tripNumber).padStart(2, '0')}</strong></td>
+                  <td>${D.esc(tr.departTime)}</td>
+                  <td>${tr.returnTime ? D.esc(tr.returnTime) : '<span class="badge badge-blue">In Field</span>'}</td>
+                  <td>${D.fmtDuration(tr.returnTime ? tr.durationMins : D.minsBetween(tr.departTime, D.nowTimeHm()))}</td>
+                  <td>${((tr.distanceM || 0) / 1000).toFixed(2)} km</td>
+                  <td><span class="badge badge-green">${tr.visitsCount}</span></td>
+                </tr>
+              `).join('') || `<tr><td colspan="8" class="muted">No field trips recorded yet. Trips open automatically when an employee leaves the 100m IKAN office geofence.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================
+  // SECTION 25 — VISIT SUBMISSION REPORTS (175 Active + 122 Essam Archived)
+  // =========================================================
+  function getFilteredVisits(ctx) {
+    const st = D.getState();
+    const isStaff = ctx.user.role === 'salesperson';
+    const q = (ctx.visitSearch || '').trim().toLowerCase();
+    const empF = isStaff ? ctx.user.id : (ctx.visitEmp || 'all');
+    const chF = ctx.visitChannel || 'all';
+    const typeF = ctx.visitCompType || 'all';
+    const showArch = !isStaff && Boolean(ctx.includeArchivedVisits);
+
+    let list = st.visits.filter(v => {
+      if (!showArch && v.archivedEmployee) return false;
+      if (empF !== 'all' && v.salespersonId !== empF) return false;
+      if (chF !== 'all' && v.channel !== chF) return false;
+      if (typeF !== 'all' && v.companyType !== typeF) return false;
+      if (ctx.visitFrom && v.date < ctx.visitFrom) return false;
+      if (ctx.visitTo && v.date > ctx.visitTo) return false;
+      if (q) {
+        const hay = `${v.companyName} ${v.personName} ${v.meetingType} ${v.description} ${v.remarks} ${v.salespersonName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    list.sort((a, b) => ctx.visitSort === 'oldest' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date));
+    return list;
+  }
+
+  function renderVisitReports(ctx) {
+    const st = D.getState();
+    const isStaff = ctx.user.role === 'salesperson';
+    const list = getFilteredVisits(ctx);
+    const activeTotal = st.visits.filter(v => !v.archivedEmployee).length;
+    const archivedTotal = st.visits.filter(v => v.archivedEmployee).length;
+    const physicalCount = list.filter(v => v.channel === 'Physical').length;
+    const onlineCount = list.filter(v => v.channel === 'Online').length;
+    const phoneCount = list.filter(v => v.channel === 'Telephone').length;
+
+    return `
+      <div class="grid-4 mb-16">
+        <div class="kpi-card"><span class="kpi-label">Showing Visits</span><span class="kpi-val">${list.length}</span><span class="kpi-sub">${activeTotal} active · ${archivedTotal} archived (Essam)</span></div>
+        <div class="kpi-card"><span class="kpi-label">Physical Visits</span><span class="kpi-val" style="color:var(--green-700)">${physicalCount}</span><span class="kpi-sub">Customer &amp; site visits</span></div>
+        <div class="kpi-card"><span class="kpi-label">Online / Telephone</span><span class="kpi-val">${onlineCount} / ${phoneCount}</span><span class="kpi-sub">Non-physical channels separated</span></div>
+        <div class="kpi-card"><span class="kpi-label">GPS Verified</span><span class="kpi-val">${list.filter(v => v.latitude && v.longitude).length}</span><span class="kpi-sub">With clickable Google Maps pin</span></div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="grid-form">
+          <div class="field span-2">
+            <label>Search Company, Contact, Meeting Type or Notes</label>
+            <input type="text" placeholder="Type to search..." value="${D.esc(ctx.visitSearch || '')}" oninput="IKAN_APP.setFilter('visitSearch', this.value, true)">
+          </div>
+          ${!isStaff ? `
+            <div class="field">
+              <label>Employee</label>
+              <select onchange="IKAN_APP.setFilter('visitEmp', this.value)">
+                <option value="all">All Employees</option>
+                ${(ctx.includeArchivedVisits ? D.getAllEmployees() : D.getActiveEmployees()).map(e => `<option value="${e.id}" ${ctx.visitEmp === e.id ? 'selected' : ''}>${D.esc(e.name)}</option>`).join('')}
+              </select>
+            </div>
+          ` : ''}
+          <div class="field">
+            <label>Channel</label>
+            <select onchange="IKAN_APP.setFilter('visitChannel', this.value)">
+              <option value="all">All Channels</option>
+              ${['Physical', 'Online', 'Telephone', 'Internal'].map(c => `<option ${ctx.visitChannel === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>From Date</label>
+            <input type="date" value="${D.esc(ctx.visitFrom || '')}" onchange="IKAN_APP.setFilter('visitFrom', this.value)">
+          </div>
+          <div class="field">
+            <label>To Date</label>
+            <input type="date" value="${D.esc(ctx.visitTo || '')}" onchange="IKAN_APP.setFilter('visitTo', this.value)">
+          </div>
+          <div class="field">
+            <label>Sort Order</label>
+            <select onchange="IKAN_APP.setFilter('visitSort', this.value)">
+              <option value="newest" ${ctx.visitSort !== 'oldest' ? 'selected' : ''}>Newest First</option>
+              <option value="oldest" ${ctx.visitSort === 'oldest' ? 'selected' : ''}>Oldest First</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Export</label>
+            <div class="row" style="gap:6px">
+              <button type="button" class="btn-sm" onclick="IKAN_MGMT.exportVisitsCsv()">CSV</button>
+              <button type="button" class="btn-sm" onclick="IKAN_MGMT.exportVisitsExcel()">Excel</button>
+              <button type="button" class="btn-sm btn-primary" onclick="window.print()">PDF</button>
+            </div>
+          </div>
+        </div>
+        ${!isStaff ? `
+          <label class="row mt-12" style="font-size:13px;cursor:pointer">
+            <input type="checkbox" ${ctx.includeArchivedVisits ? 'checked' : ''} style="width:auto" onchange="IKAN_APP.setFilter('includeArchivedVisits', this.checked)">
+            Include ${archivedTotal} Archived Historical Visits (Essam — preserved read-only)
+          </label>
+        ` : ''}
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Employee</th><th>Company</th><th>Contact</th><th>Meeting Type</th><th>Channel</th><th>GPS</th><th>Details</th></tr></thead>
+            <tbody>
+              ${list.slice(0, 120).map(v => `
+                <tr>
+                  <td style="white-space:nowrap">${D.fmtDate(v.date)}</td>
+                  <td><div class="row" style="gap:7px">${S.avatarHtml(v.salespersonId, 'avatar-sm')}<strong>${D.esc(v.salespersonName)}</strong></div></td>
+                  <td><strong>${D.esc(v.companyName)}</strong><small style="display:block">${D.esc(v.companyType || '—')}</small></td>
+                  <td>${D.esc(v.personName || '—')}<small style="display:block">${D.esc(v.designation || '')}</small></td>
+                  <td>${D.esc(v.meetingType)}</td>
+                  <td><span class="badge ${v.channel === 'Physical' ? 'badge-green' : 'badge-blue'}">${D.esc(v.channel)}</span></td>
+                  <td>${v.googleMapsLink ? `<a target="_blank" rel="noreferrer" href="${D.esc(v.googleMapsLink)}">Pin ↗</a>` : '—'}</td>
+                  <td><button type="button" class="btn-sm" onclick="IKAN_MGMT.viewVisitDetail('${D.esc(v.recordId)}')">View</button></td>
+                </tr>
+              `).join('') || `<tr><td colspan="8" class="muted">No matching visit reports found.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function viewVisitDetail(recordId) {
+    const u = global.IKAN_APP.getUser();
+    const v = D.getState().visits.find(x => x.recordId === recordId);
+    if (!v) return;
+    const canTask = u && (u.role === 'admin' || Boolean(u.canAssignTasks));
+    S.openModal(`${v.companyName} · ${D.fmtDate(v.date)}`, `
+      <div class="row mb-12">${S.avatarHtml(v.salespersonId, 'avatar')}<div><strong>${D.esc(v.salespersonName)}</strong><small style="display:block">${D.esc(v.meetingType)} · ${D.esc(v.channel)}</small></div></div>
+      <dl class="detail-grid">
+        <div class="detail-item"><dt>Company Type</dt><dd>${D.esc(v.companyType || '—')}</dd></div>
+        <div class="detail-item"><dt>Contact Person</dt><dd>${D.esc(v.personName || '—')} ${v.designation ? '(' + D.esc(v.designation) + ')' : ''}</dd></div>
+        <div class="detail-item"><dt>Phone</dt><dd>${v.contactNumber ? D.esc((v.countryCode || '+971') + ' ' + v.contactNumber) : '—'}</dd></div>
+        <div class="detail-item"><dt>Email</dt><dd>${D.esc(v.emailId || '—')}</dd></div>
+        <div class="detail-item"><dt>GPS Location</dt><dd>${v.googleMapsLink ? `<a target="_blank" rel="noreferrer" href="${D.esc(v.googleMapsLink)}">${D.esc(v.latitude)}, ${D.esc(v.longitude)} ↗</a>` : 'Not captured'}</dd></div>
+        <div class="detail-item"><dt>Field Trip</dt><dd>${v.fieldTripNumber ? 'FIELD TRIP ' + String(v.fieldTripNumber).padStart(2, '0') : '—'}</dd></div>
+      </dl>
+      <div class="mt-12"><strong style="font-size:12px;color:var(--muted);text-transform:uppercase">Discussion Details</strong><p style="margin-top:4px;white-space:pre-wrap">${D.esc(v.description || '—')}</p></div>
+      ${v.remarks ? `<div class="mt-12"><strong style="font-size:12px;color:var(--muted);text-transform:uppercase">Remarks</strong><p style="margin-top:4px;white-space:pre-wrap">${D.esc(v.remarks)}</p></div>` : ''}
+      ${canTask ? `<div class="mt-16" style="border-top:1px solid var(--border);padding-top:12px"><button type="button" class="btn-primary btn-sm" onclick="IKAN_MGMT.convertVisitToTask('${D.esc(v.recordId)}')">Convert Follow-Up to Assigned Task →</button></div>` : ''}
+    `);
+  }
+
+  // =========================================================
+  // SECTION 15 — CENTRALIZED CUSTOMER DATABASE
+  // =========================================================
+  function renderCustomerDatabase(ctx) {
+    const st = D.getState();
+    const q = (ctx.custSearch || '').trim().toLowerCase();
+    const list = (st.customers || []).filter(c => !q || `${c.companyName} ${c.companyType} ${(c.contacts || []).map(p => p.personName).join(' ')}`.toLowerCase().includes(q));
+
+    return `
+      <div class="card mb-16">
+        <div class="between">
+          <div><h2>Centralized Customer Database (${list.length} Companies)</h2><small>Auto-populated from verified visits &amp; new meeting forms — zero duplicate records</small></div>
+          <input type="text" placeholder="Search company or contact..." style="width:280px" value="${D.esc(ctx.custSearch || '')}" oninput="IKAN_APP.setFilter('custSearch', this.value, true)">
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Company Name</th><th>Company Type</th><th>Primary Contact</th><th>Saved Contacts</th><th>Visits</th><th>Last Visit</th><th>GPS Pins</th></tr></thead>
+            <tbody>
+              ${list.slice(0, 120).map(c => {
+                const p = (c.contacts || [])[0];
+                return `
+                  <tr>
+                    <td><strong>${D.esc(c.companyName)}</strong></td>
+                    <td>${D.esc(c.companyType || '—')}</td>
+                    <td>${p ? `${D.esc(p.personName)}${p.designation ? `<small style="display:block">${D.esc(p.designation)}</small>` : ''}` : '—'}</td>
+                    <td>${(c.contacts || []).length}</td>
+                    <td><span class="badge badge-blue">${c.visitCount || 0}</span></td>
+                    <td>${D.fmtDate(c.lastVisitDate)}</td>
+                    <td>${(c.locations || []).length ? `<a target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${c.locations[0].lat},${c.locations[0].lng}">${c.locations.length} pin(s) ↗</a>` : '—'}</td>
+                  </tr>
+                `;
+              }).join('') || `<tr><td colspan="7" class="muted">No customers match your search.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================
+  // SECTION 40 — SALES PERFORMANCE DASHBOARD (Matches User Screenshot — ZERO SALARY)
+  // =========================================================
+  function renderSalesPerformance(ctx) {
+    const st = D.getState();
+    const isStaff = ctx.user.role === 'salesperson';
+    const years = Object.keys(st.salesData || { '2025': 1, '2026': 1, '2027': 1 }).sort();
+    const yr = ctx.selectedYear || (years.includes('2026') ? '2026' : years[years.length - 1]);
+    const period = ctx.salesPeriod || 'Full year';
+    const emps = isStaff ? [D.getAllEmployees().find(e => e.id === ctx.user.id)] : D.getAllEmployees();
+    const focusId = isStaff ? ctx.user.id : (ctx.salesEmp || D.getActiveEmployees()[0].id);
+    const emp = D.getAllEmployees().find(e => e.id === focusId) || D.getActiveEmployees()[0];
+    const m = D.getSalesMetrics(emp.id, yr, period);
+
+    const maxBar = Math.max(1, ...m.rows.map(r => Math.max(Number(r.actual || 0), Number(r.target || 0))));
+
+    // Team Comparison (Management only)
+    const teamCompare = !isStaff ? D.getActiveEmployees().map(e => ({ emp: e, m: D.getSalesMetrics(e.id, yr, period) })) : [];
+
+    return `
+      <!-- Clean Filter Bar (Matching Previous IKAN Sales Performance Layout — No Salary!) -->
+      <div class="card mb-16">
+        <div class="between mb-12">
+          <div class="row">
+            ${S.avatarHtml(emp.id, 'avatar')}
+            <div>
+              <h2>Sales Performance · ${D.esc(emp.name.toUpperCase())}</h2>
+              <small>${st.latestSalesUpdateDate ? `Latest accounts update: ${D.fmtDate(st.latestSalesUpdateDate)} · Totals calculated strictly from monthly actuals` : 'Awaiting Accounts Excel upload from /accounts/'}</small>
+            </div>
+          </div>
+          <div class="row">
+            ${!isStaff ? `
+              <div class="field" style="margin:0">
+                <label>Salesperson</label>
+                <select onchange="IKAN_APP.setFilter('salesEmp', this.value)">
+                  ${emps.map(e => `<option value="${e.id}" ${e.id === emp.id ? 'selected' : ''}>${D.esc(e.name.toUpperCase())}${e.archived ? ' (Archived)' : ''}</option>`).join('')}
+                </select>
+              </div>
+            ` : ''}
+            <div class="field" style="margin:0">
+              <label>Year</label>
+              <select onchange="IKAN_APP.setFilter('selectedYear', this.value)">
+                ${years.map(y => `<option value="${y}" ${y === yr ? 'selected' : ''}>${y}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field" style="margin:0">
+              <label>Sales period</label>
+              <select onchange="IKAN_APP.setFilter('salesPeriod', this.value)">
+                ${['Full year', 'Q1', 'Q2', 'Q3', 'Q4'].map(p => `<option value="${p}" ${p === period ? 'selected' : ''}>${p}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        ${m.warnings.length ? `
+          <div class="mb-12" style="background:var(--amber-100);border:1px solid #fcd34d;color:var(--amber-700);padding:9px 12px;border-radius:9px;font-size:12.5px">
+            <strong>Accounting Discrepancy Notice:</strong> ${D.esc(m.warnings[0])}
+          </div>
+        ` : ''}
+
+        <!-- 4 Clean KPI Cards (Target, Actual sales, Remaining, Achievement — ZERO SALARY) -->
+        <div class="grid-4">
+          <div class="kpi-card">
+            <span class="kpi-label">Target</span>
+            <span class="kpi-val" style="font-size:21px;color:var(--red-600)">${m.totalTarget !== null ? D.fmtAed(m.totalTarget) : 'Not Applicable'}</span>
+            <span class="kpi-sub">${D.esc(period)} (${yr})</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Actual sales</span>
+            <span class="kpi-val" style="font-size:21px;color:var(--navy-900)">${m.totalActual !== null ? D.fmtAed(m.totalActual) : 'Not Entered'}</span>
+            <span class="kpi-sub">${m.recordedMonths} recorded month(s)</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">${m.aboveTarget > 0 ? 'Above target' : 'Remaining'}</span>
+            <span class="kpi-val" style="font-size:21px;color:${m.aboveTarget > 0 ? 'var(--green-700)' : 'var(--red-600)'}">${m.aboveTarget > 0 ? '+' + D.fmtAed(m.aboveTarget) : (m.remaining !== null ? D.fmtAed(m.remaining) : '—')}</span>
+            <span class="kpi-sub">${m.aboveTarget > 0 ? 'Target exceeded' : 'To reach target'}</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Achievement</span>
+            <span class="kpi-val" style="font-size:24px;color:${m.achievement !== null && m.achievement >= 100 ? 'var(--green-700)' : 'var(--red-600)'}">${m.achievement !== null ? m.achievement.toFixed(2) + '%' : 'Not Applicable'}</span>
+            <span class="kpi-sub">Actual / Target × 100</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Visual Monthly Chart -->
+      <div class="card mb-16">
+        <div class="between mb-12">
+          <h3>Monthly Target vs. Actual Sales (${D.esc(emp.name)} · ${yr})</h3>
+          <div class="row" style="font-size:12px"><span class="badge badge-slate">Light: Target</span><span class="badge badge-blue">Navy: Actual</span></div>
+        </div>
+        <div class="bar-chart">
+          ${m.rows.map(r => {
+            const tH = r.target ? Math.max(4, Math.round((r.target / maxBar) * 136)) : 0;
+            const aH = r.actual !== null ? Math.max(4, Math.round((r.actual / maxBar) * 136)) : 0;
+            return `
+              <div class="bar-col" title="${r.monthFull}: Actual ${D.fmtAed(r.actual)} / Target ${D.fmtAed(r.target)}">
+                <div class="bar-pair">
+                  ${tH ? `<span class="bar-stick target" style="height:${tH}px"></span>` : ''}
+                  ${r.actual !== null ? `<span class="bar-stick actual ${r.achievement >= 100 ? 'highlight' : ''}" style="height:${aH}px"></span>` : `<span class="bar-ne">NE</span>`}
+                </div>
+                <span class="bar-lbl">${r.month}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- Monthly Sales Breakdown Table -->
+      <div class="card mb-16">
+        <h3 class="mb-12">Monthly sales breakdown (${D.esc(emp.name.toUpperCase())} · ${yr})</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Month</th><th>Sales (AED)</th><th>Monthly Target (AED)</th><th>Achievement (%)</th></tr></thead>
+            <tbody>
+              ${m.rows.map(r => `
+                <tr>
+                  <td><strong>${r.monthFull}</strong></td>
+                  <td>${r.actual !== null ? `<strong>${D.fmtAed(r.actual)}</strong>` : '<span class="muted">Not Entered</span>'}</td>
+                  <td>${r.target !== null ? D.fmtAed(r.target) : '<span class="muted">Not Applicable</span>'}</td>
+                  <td>${r.achievement !== null ? `<span class="badge ${r.achievement >= 100 ? 'badge-green' : 'badge-blue'}">${r.achievement.toFixed(2)}%</span>` : '—'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      ${!isStaff ? `
+        <div class="card">
+          <h3 class="mb-12">Active Team Comparison (${yr} · ${D.esc(period)})</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Salesperson</th><th>Months</th><th>Actual Sales (AED)</th><th>Target (AED)</th><th>Remaining (AED)</th><th>Achievement</th></tr></thead>
+              <tbody>
+                ${teamCompare.map(tc => `
+                  <tr>
+                    <td><div class="row" style="gap:8px">${S.avatarHtml(tc.emp.id, 'avatar-sm')}<strong>${D.esc(tc.emp.name)}</strong></div></td>
+                    <td>${tc.m.recordedMonths}</td>
+                    <td><strong>${D.fmtAed(tc.m.totalActual)}</strong></td>
+                    <td>${tc.m.totalTarget !== null ? D.fmtAed(tc.m.totalTarget) : 'Not Applicable'}</td>
+                    <td>${tc.m.remaining !== null ? D.fmtAed(tc.m.remaining) : '—'}</td>
+                    <td>${tc.m.achievement !== null ? `<span class="badge ${tc.m.achievement >= 100 ? 'badge-green' : 'badge-blue'}">${tc.m.achievement.toFixed(2)}%</span>` : '—'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  // =========================================================
+  // SECTION 41 — TASK MANAGEMENT (Kanban)
+  // =========================================================
+  function renderTasksView(ctx) {
+    const st = D.getState();
+    const isStaff = ctx.user.role === 'salesperson';
+    const canAssign = ctx.user.role === 'admin' || Boolean(ctx.user.canAssignTasks);
+    const today = D.todayIso();
+    const list = st.tasks.filter(t => isStaff ? t.salespersonId === ctx.user.id : true);
+
+    const cols = ['Pending', 'In Progress', 'Completed'];
+
+    return `
+      ${canAssign ? `
+        <form class="card mb-16" onsubmit="IKAN_MGMT.createTask(event)">
+          <h2 class="mb-12">Assign New Task</h2>
+          <div class="grid-form">
+            <div class="field span-2"><label>Task Title / Description *</label><input name="title" required placeholder="e.g., Follow up material submittal with consultant"></div>
+            <div class="field"><label>Assign To *</label><select name="salespersonId" required>${D.getActiveEmployees().map(e => `<option value="${e.id}">${D.esc(e.name)}</option>`).join('')}</select></div>
+            <div class="field"><label>Priority</label><select name="priority"><option>High</option><option selected>Medium</option><option>Low</option></select></div>
+            <div class="field"><label>Due Date *</label><input type="date" name="dueDate" required value="${D.todayIso()}"></div>
+            <div class="field span-2"><label>Instructions / Customer</label><input name="instructions" placeholder="Optional instructions or linked customer"></div>
+            <div class="field"><button type="submit" class="btn-primary" style="width:100%">Create Task</button></div>
+          </div>
+        </form>
+      ` : ''}
+
+      <div class="kanban">
+        ${cols.map(col => {
+          const items = list.filter(t => t.status === col);
+          return `
+            <div class="kanban-col">
+              <div class="kanban-head"><span>${col}</span><span class="badge badge-slate">${items.length}</span></div>
+              ${items.map(t => {
+                const emp = D.getAllEmployees().find(e => e.id === t.salespersonId);
+                const overdue = col !== 'Completed' && t.dueDate && t.dueDate < today;
+                const canUpdate = isStaff || canAssign;
+                return `
+                  <div class="kanban-card">
+                    <div class="between mb-12" style="margin-bottom:6px">
+                      <span class="badge ${t.priority === 'High' ? 'badge-red' : (t.priority === 'Medium' ? 'badge-amber' : 'badge-slate')}">${D.esc(t.priority)}</span>
+                      ${overdue ? '<span class="badge badge-red">Overdue</span>' : `<small>Due ${D.fmtDate(t.dueDate)}</small>`}
+                    </div>
+                    <strong style="display:block;margin-bottom:4px">${D.esc(t.title)}</strong>
+                    ${t.instructions ? `<small style="display:block;margin-bottom:6px">${D.esc(t.instructions)}</small>` : ''}
+                    <div class="between" style="border-top:1px solid #edf2f7;padding-top:8px;margin-top:6px">
+                      <div class="row" style="gap:6px">${S.avatarHtml(t.salespersonId, 'avatar-sm')}<small><strong>${D.esc(emp ? emp.name : t.salespersonId)}</strong></small></div>
+                      ${canUpdate && col !== 'Completed' ? `
+                        <div class="row" style="gap:5px">
+                          ${col === 'Pending' ? `<button type="button" class="btn-sm" onclick="IKAN_MGMT.updateTaskStatus('${t.id}','In Progress')">Start</button>` : ''}
+                          <button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.updateTaskStatus('${t.id}','Completed')">Done</button>
+                        </div>
+                      ` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('') || `<small class="muted">No ${col.toLowerCase()} tasks.</small>`}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  // =========================================================
+  // SECTION 42 — SALES MEETING REVIEW
+  // =========================================================
+  function renderSalesMeetingReview(ctx) {
+    const st = D.getState();
+    const canConduct = ctx.user.role === 'admin' || Boolean(ctx.user.canConductReviews);
+    const yr = ctx.selectedYear || '2026';
+
+    return `
+      ${canConduct ? `
+        <form class="card mb-16" onsubmit="IKAN_MGMT.saveMeetingReview(event)">
+          <div class="between mb-12">
+            <div><h2>New Sales Meeting Review</h2><small>Automatically captures live attendance, visit counts &amp; sales achievement for the selected period</small></div>
+          </div>
+          <div class="grid-form">
+            <div class="field"><label>Review Date *</label><input type="date" name="reviewDate" required value="${D.todayIso()}"></div>
+            <div class="field"><label>Salesperson *</label><select name="salespersonId" required><option value="all">Full Sales Team</option>${D.getActiveEmployees().map(e => `<option value="${e.id}">${D.esc(e.name)}</option>`).join('')}</select></div>
+            <div class="field"><label>Reporting Period</label><input type="text" name="period" value="Monthly Review · ${yr}"></div>
+            <div class="field"><label>Next Review Date</label><input type="date" name="nextReviewDate"></div>
+            <div class="field span-2"><label>Discussion Notes *</label><textarea name="notes" required placeholder="Pipeline progress, key client feedback, project submittals..."></textarea></div>
+            <div class="field span-2"><label>Management Decisions &amp; Action Item</label><textarea name="actionItem" placeholder="Optional action item (check below to convert directly into an assigned task)"></textarea></div>
+          </div>
+          <div class="between mt-12">
+            <label class="row" style="font-size:13px;cursor:pointer"><input type="checkbox" name="createTask" style="width:auto"> Convert Action Item into an Assigned Task automatically</label>
+            <button type="submit" class="btn-primary">Save Review Record</button>
+          </div>
+        </form>
+      ` : ''}
+
+      <div class="card">
+        <h2 class="mb-12">Sales Meeting Review History (${st.reviews.length})</h2>
+        <div class="stack">
+          ${st.reviews.map(r => `
+            <div class="draft-card">
+              <div class="between mb-12" style="margin-bottom:6px">
+                <strong>${D.fmtDate(r.reviewDate)} · ${D.esc(r.scopeLabel)}</strong>
+                <span class="badge badge-blue">${D.esc(r.period)}</span>
+              </div>
+              <small style="display:block;margin-bottom:6px">Auto Snapshot: ${D.esc(r.autoSnapshot)}</small>
+              <p style="font-size:13.5px;margin-bottom:6px"><strong>Notes:</strong> ${D.esc(r.notes)}</p>
+              ${r.actionItem ? `<p style="font-size:13.5px"><strong>Decisions / Action:</strong> ${D.esc(r.actionItem)}</p>` : ''}
+              <small class="muted">Recorded by ${D.esc(r.conductedBy)}${r.nextReviewDate ? ' · Next review: ' + D.fmtDate(r.nextReviewDate) : ''}</small>
+            </div>
+          `).join('') || `<p class="muted">No sales meeting reviews recorded yet.</p>`}
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================
+  // SECTION 43 — CLEAN AUTO-SCALING WIDE-SCREEN OFFICE TV DISPLAY
+  // (ZERO privacy disclaimers, ZERO resolution labels, ZERO phone/email/salary/Admin)
+  // =========================================================
+  let TV_ROTATE_TIMER = null;
+  let TV_CLOCK_TIMER = null;
+  let TV_PAUSED = false;
+  let TV_SLIDE = 0;
+
+  function stopTvTimers() {
+    if (TV_ROTATE_TIMER) { clearInterval(TV_ROTATE_TIMER); TV_ROTATE_TIMER = null; }
+    if (TV_CLOCK_TIMER) { clearInterval(TV_CLOCK_TIMER); TV_CLOCK_TIMER = null; }
+  }
+
+  function startTvTimers() {
+    stopTvTimers();
+    const sec = Math.max(8, Number(D.getState().settings.tvRotationSeconds || 20));
+    TV_CLOCK_TIMER = setInterval(() => {
+      const el = document.getElementById('tv-live-clock');
+      if (el) el.textContent = D.nowTimeHms();
+    }, 1000);
+    TV_ROTATE_TIMER = setInterval(() => {
+      if (!TV_PAUSED && global.IKAN_APP && global.IKAN_APP.getPage() === 'tv') {
+        TV_SLIDE = (TV_SLIDE + 1) % 2;
+        global.IKAN_APP.render();
+      }
+    }, sec * 1000);
+  }
+
+  function renderTvDisplay(ctx) {
+    startTvTimers();
+    const st = D.getState();
+    const emps = D.getActiveEmployees();
+    const today = D.todayIso();
+    const yr = '2026';
+
+    let inOffice = 0, inField = 0, onLeave = 0, done = 0;
+    let teamActual = 0, teamTarget = 0;
+    const cards = emps.map(emp => {
+      const status = D.getEmployeeStatus(emp.id);
+      if (status.code === 'office') inOffice++;
+      else if (status.code === 'field') inField++;
+      else if (status.code === 'leave') onLeave++;
+      else if (status.code === 'done') done++;
+
+      const mToday = st.visits.filter(v => v.salespersonId === emp.id && v.date === today).length;
+      const s = D.getSalesMetrics(emp.id, yr, 'Full year');
+      if (s.totalActual !== null) teamActual += s.totalActual;
+      if (s.totalTarget !== null) teamTarget += s.totalTarget;
+      return { emp, status, mToday, sales: s };
+    });
+
+    const todayMeetingsTotal = st.visits.filter(v => !v.archivedEmployee && v.date === today).length;
+    const teamAchPct = teamTarget > 0 ? ((teamActual / teamTarget) * 100).toFixed(1) + '%' : '—';
+    const upcomingLeave = st.leaveRequests.filter(r => r.status === 'Approved' && r.endDate >= today).sort((a, b) => a.startDate.localeCompare(b.startDate)).slice(0, 4);
+
+    return `
+      <div class="tv-screen">
+        <!-- Top Header -->
+        <div class="between">
+          <div class="row" style="gap:16px">
+            <div class="logo-box">${S.logoHtml(34)}</div>
+            <div>
+              <h1 style="font-size:clamp(22px,2.2vw,36px)">IKAN Sales Team Overview</h1>
+              <small style="font-size:clamp(13px,1vw,17px)">${D.fmtDateFull(today)}</small>
+            </div>
+          </div>
+          <div class="row" style="gap:16px">
+            <div style="text-align:right">
+              <div id="tv-live-clock" style="font-size:clamp(26px,2.8vw,44px);font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:1px">${D.nowTimeHms()}</div>
+              <small>UAE Time</small>
+            </div>
+            <div class="row no-print" style="gap:8px">
+              <button type="button" class="topbar-btn" onclick="IKAN_MGMT.toggleTvPause()">${TV_PAUSED ? 'Resume' : 'Pause'}</button>
+              <button type="button" class="topbar-btn" onclick="document.documentElement.requestFullscreen && document.documentElement.requestFullscreen()">Fullscreen</button>
+              ${D.PORTAL_MODE !== 'tv' ? `<button type="button" class="topbar-btn" onclick="IKAN_APP.nav('overview')">Exit TV</button>` : `<button type="button" class="topbar-btn" onclick="IKAN_APP.logout()">Sign Out</button>`}
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI Strip -->
+        <div class="grid-4" style="gap:clamp(12px,1.4vw,24px)">
+          <div class="tv-card"><small style="text-transform:uppercase;letter-spacing:1px">In Office</small><div class="tv-kpi" style="color:#4ade80">${inOffice}</div></div>
+          <div class="tv-card"><small style="text-transform:uppercase;letter-spacing:1px">In Field</small><div class="tv-kpi" style="color:#60a5fa">${inField}</div></div>
+          <div class="tv-card"><small style="text-transform:uppercase;letter-spacing:1px">Today’s Meetings</small><div class="tv-kpi">${todayMeetingsTotal}</div></div>
+          <div class="tv-card"><small style="text-transform:uppercase;letter-spacing:1px">Team Sales (${yr})</small><div class="tv-kpi" style="color:#f87171">${teamAchPct}</div></div>
+        </div>
+
+        <!-- Rotating Main Board -->
+        ${TV_SLIDE === 0 ? `
+          <div class="grid-3" style="gap:clamp(14px,1.6vw,28px);flex:1;align-items:stretch">
+            ${cards.map(c => {
+              const totalEmpVisits = st.visits.filter(v => v.salespersonId === c.emp.id && (v.date || '').startsWith(yr)).length;
+              return `
+              <div class="tv-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:20px">
+                <div class="between">
+                  <div class="row" style="gap:14px">
+                    ${S.avatarHtml(c.emp.id, 'avatar-lg')}
+                    <div>
+                      <h2 style="font-size:clamp(22px,2vw,34px)">${D.esc(c.emp.name)}</h2>
+                      <span class="badge ${c.status.badge}" style="margin-top:6px;font-size:13px;padding:4px 11px"><span class="dot ${c.status.dot}"></span>${D.esc(c.status.label)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="grid-2" style="gap:12px">
+                  <div style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:14px 16px">
+                    <small style="display:block;text-transform:uppercase;letter-spacing:0.6px">Today’s Visits</small>
+                    <strong style="font-size:clamp(26px,2.4vw,42px);color:#fff">${c.mToday}</strong>
+                  </div>
+                  <div style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:14px 16px">
+                    <small style="display:block;text-transform:uppercase;letter-spacing:0.6px">${yr} Total Visits</small>
+                    <strong style="font-size:clamp(26px,2.4vw,42px);color:#93c5fd">${totalEmpVisits}</strong>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="between" style="margin-bottom:8px">
+                    <small style="font-size:clamp(13px,1vw,16px)">${yr} Sales Achievement</small>
+                    <strong style="font-size:clamp(22px,1.9vw,32px);color:#fff">${c.sales.achievement !== null ? c.sales.achievement.toFixed(1) + '%' : '—'}</strong>
+                  </div>
+                  <div class="progress" style="height:14px;background:rgba(255,255,255,0.12)">
+                    <div class="progress-fill ${c.sales.achievement >= 100 ? 'green' : 'red'}" style="width:${Math.min(100, Math.round(c.sales.achievement || 0))}%"></div>
+                  </div>
+                  <div class="between" style="margin-top:8px">
+                    <small>${c.sales.totalActual !== null ? D.fmtAed(c.sales.totalActual) : 'Awaiting upload'}</small>
+                    <small>${c.sales.totalTarget !== null ? 'Target: ' + D.fmtAed(c.sales.totalTarget) : ''}</small>
+                  </div>
+                </div>
+              </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div class="grid-2" style="gap:clamp(14px,1.6vw,28px);flex:1">
+            <div class="tv-card">
+              <h2 style="font-size:clamp(18px,1.5vw,26px);margin-bottom:16px">Sales Achievement (${yr})</h2>
+              <div class="stack" style="gap:16px">
+                ${cards.map(c => `
+                  <div>
+                    <div class="between" style="margin-bottom:6px">
+                      <div class="row">${S.avatarHtml(c.emp.id, 'avatar-sm')}<strong>${D.esc(c.emp.name)}</strong></div>
+                      <strong>${c.sales.achievement !== null ? c.sales.achievement.toFixed(1) + '%' : '—'}</strong>
+                    </div>
+                    <div class="progress" style="height:11px;background:rgba(255,255,255,0.12)">
+                      <div class="progress-fill ${c.sales.achievement >= 100 ? 'green' : ''}" style="width:${Math.min(100, Math.round(c.sales.achievement || 0))}%"></div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+            <div class="tv-card">
+              <h2 style="font-size:clamp(18px,1.5vw,26px);margin-bottom:16px">Upcoming Approved Vacations</h2>
+              ${upcomingLeave.length ? upcomingLeave.map(r => {
+                const emp = D.getAllEmployees().find(e => e.id === r.salespersonId);
+                return `<div class="between" style="padding:12px 0;border-bottom:1px solid rgba(255,255,255,0.1)"><div class="row">${S.avatarHtml(r.salespersonId, 'avatar-sm')}<strong>${D.esc(emp ? emp.name : r.salespersonId)}</strong></div><span>${D.fmtDate(r.startDate)} – ${D.fmtDate(r.endDate)} (${r.days}d)</span></div>`;
+              }).join('') : `<p style="color:#9eb7d0;font-size:16px;padding-top:16px">All team members scheduled on duty.</p>`}
+            </div>
+          </div>
+        `}
+
+        <!-- Clean Slide Indicators -->
+        <div class="between">
+          <small>${st.latestSalesUpdateDate ? 'Sales updated ' + D.fmtDate(st.latestSalesUpdateDate) : 'IKAN Centralized Dashboard'} · ${onLeave} on leave · ${done} completed</small>
+          <div class="tv-dots">
+            <button type="button" class="tv-dot ${TV_SLIDE === 0 ? 'active' : ''}" onclick="IKAN_MGMT.setTvSlide(0)" aria-label="Slide 1"></button>
+            <button type="button" class="tv-dot ${TV_SLIDE === 1 ? 'active' : ''}" onclick="IKAN_MGMT.setTvSlide(1)" aria-label="Slide 2"></button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================
+  // SECTION 47 — HIDDEN ADMIN SETTINGS (Strictly role === 'admin')
+  // =========================================================
+  function renderAdminSettings(ctx) {
+    if (ctx.user.role !== 'admin') return `<div class="card"><p class="muted">Authorized administrator access required.</p></div>`;
+    const st = D.getState();
+    const tab = ctx.adminTab || 'cloud';
+
+    return `
+      <div class="seg-tabs mb-16">
+        ${[['cloud', 'Cloud Sync & Backup'], ['geofence', 'Office Geofence & Shift'], ['employees', 'Employees & Aliases'], ['leave', 'HR Leave Balances'], ['dropdowns', 'Company & Meeting Types'], ['passwords', 'Passwords & Audit']].map(([k, lbl]) => `
+          <button type="button" class="${tab === k ? 'active' : ''}" onclick="IKAN_APP.setFilter('adminTab','${k}')">${lbl}</button>
+        `).join('')}
+      </div>
+
+      ${tab === 'cloud' ? `
+        <form class="card mb-16" onsubmit="IKAN_MGMT.saveCloudConfig(event)">
+          <h2 class="mb-12">Google Sheets / Apps Script Central Database</h2>
+          <div class="field">
+            <label>Apps Script Web App URL (/exec)</label>
+            <input name="appsScriptUrl" value="${D.esc(st.settings.appsScriptUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec">
+          </div>
+          <div class="row mt-12">
+            <button type="submit" class="btn-primary">Save Cloud URL</button>
+            <button type="button" class="btn-green" onclick="IKAN_MGMT.manualCloudPush()">Push Local → Cloud</button>
+            <button type="button" onclick="IKAN_MGMT.manualCloudPull()">Pull Cloud → Local</button>
+            <button type="button" onclick="IKAN_MGMT.downloadBackupJson()">Export JSON Backup</button>
+          </div>
+          <small style="display:block;margin-top:10px">Last sync: <strong>${D.esc(st.lastSyncAt || 'Not synced yet')}</strong>${st.lastSyncError ? ' · ' + D.esc(st.lastSyncError) : ''}</small>
+        </form>
+      ` : ''}
+
+      ${tab === 'geofence' ? `
+        <form class="card" onsubmit="IKAN_MGMT.saveGeofenceConfig(event)">
+          <h2 class="mb-12">Office Geofence, Shift &amp; GPS Retention</h2>
+          <div class="grid-form">
+            <div class="field"><label>Office Latitude</label><input name="officeLat" type="number" step="any" value="${st.settings.officeLat}"></div>
+            <div class="field"><label>Office Longitude</label><input name="officeLng" type="number" step="any" value="${st.settings.officeLng}"></div>
+            <div class="field"><label>Geofence Radius (m)</label><input name="geofenceRadiusM" type="number" value="${st.settings.geofenceRadiusM}"></div>
+            <div class="field"><label>GPS Accuracy Threshold (m)</label><input name="gpsAccuracyThresholdM" type="number" value="${st.settings.gpsAccuracyThresholdM}"></div>
+            <div class="field"><label>Shift Start</label><input name="shiftStart" value="${D.esc(st.settings.shiftStart)}"></div>
+            <div class="field"><label>Shift End</label><input name="shiftEnd" value="${D.esc(st.settings.shiftEnd)}"></div>
+            <div class="field"><label>Morning Grace (mins)</label><input name="graceMinutes" type="number" value="${st.settings.graceMinutes}"></div>
+            <div class="field"><label>GPS Retention (days)</label><input name="gpsRetentionDays" type="number" value="${st.settings.gpsRetentionDays}"></div>
+          </div>
+          <button type="submit" class="btn-primary mt-12">Save Policy Settings</button>
+        </form>
+      ` : ''}
+
+      ${tab === 'employees' ? `
+        <div class="card mb-16">
+          <h2 class="mb-12">Employee Profiles &amp; Excel Sheet Aliases</h2>
+          <div class="table-wrap mb-16">
+            <table>
+              <thead><tr><th>Employee</th><th>Email</th><th>Joining Date</th><th>Status</th><th>Excel Aliases</th></tr></thead>
+              <tbody>
+                ${st.employees.map(e => `
+                  <tr>
+                    <td><div class="row" style="gap:7px">${S.avatarHtml(e.id, 'avatar-sm')}<strong>${D.esc(e.name)}</strong></div></td>
+                    <td>${D.esc(e.email)}</td>
+                    <td>${D.fmtDate(e.joiningDate)}</td>
+                    <td><span class="badge ${e.active !== false && !e.archived ? 'badge-green' : 'badge-slate'}">${e.active !== false && !e.archived ? 'Active' : 'Archived'}</span></td>
+                    <td><code>${D.esc((e.aliases || []).join(', '))}</code></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+          <form onsubmit="IKAN_MGMT.addNewEmployee(event)">
+            <h3 class="mb-12">Add New Sales Employee</h3>
+            <div class="grid-form">
+              <div class="field"><label>Name *</label><input name="name" required></div>
+              <div class="field"><label>Email *</label><input name="email" type="email" required></div>
+              <div class="field"><label>Joining Date</label><input name="joiningDate" type="date" value="${D.todayIso()}"></div>
+              <div class="field"><button type="submit" class="btn-primary" style="width:100%">Add Employee</button></div>
+            </div>
+          </form>
+        </div>
+      ` : ''}
+
+      ${tab === 'leave' ? `
+        <form class="card" onsubmit="IKAN_MGMT.saveLeaveBalances(event)">
+          <h2 class="mb-12">HR Opening Leave Balances</h2>
+          <div class="grid-3">
+            ${D.getActiveEmployees().map(e => {
+              const b = st.leaveBalances[e.id] || { entitlement: 30, carryForward: 0, usedOpening: 0, hrConfirmed: false };
+              return `
+                <div class="draft-card">
+                  <strong style="display:block;margin-bottom:8px">${D.esc(e.name)}</strong>
+                  <div class="field"><label>Annual Entitlement</label><input type="number" name="ent_${e.id}" value="${b.entitlement}"></div>
+                  <div class="field"><label>Carry-Forward (max 15)</label><input type="number" max="15" name="cf_${e.id}" value="${b.carryForward}"></div>
+                  <div class="field"><label>Already Used</label><input type="number" name="used_${e.id}" value="${b.usedOpening}"></div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <button type="submit" class="btn-primary mt-12">Confirm HR Leave Balances</button>
+        </form>
+      ` : ''}
+
+      ${tab === 'dropdowns' ? `
+        <form class="card" onsubmit="IKAN_MGMT.saveCompanyTypes(event)">
+          <h2 class="mb-12">Configurable Company Types (One per line)</h2>
+          <textarea name="companyTypes" style="min-height:180px">${D.esc((st.settings.companyTypes || []).join('\n'))}</textarea>
+          <button type="submit" class="btn-primary mt-12">Save Company Types</button>
+        </form>
+      ` : ''}
+
+      ${tab === 'passwords' ? `
+        <form class="card mb-16" onsubmit="IKAN_MGMT.savePasswordChange(event)">
+          <h2 class="mb-12">Update Account Password</h2>
+          <div class="grid-3">
+            <div class="field"><label>Account</label><select name="acct">${Object.keys(st.passwords).map(k => `<option value="${k}">${k === 'ikan_sysadmin' ? 'Administrator (Hidden)' : k}</option>`).join('')}</select></div>
+            <div class="field"><label>New Password *</label><input type="password" name="newPw" required minlength="4"></div>
+            <div class="field"><label>&nbsp;</label><button type="submit" class="btn-primary" style="width:100%">Update Password</button></div>
+          </div>
+        </form>
+        <div class="card">
+          <h2 class="mb-12">Audit History (${st.auditLog.length})</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Timestamp</th><th>Actor</th><th>Action</th></tr></thead>
+              <tbody>
+                ${st.auditLog.slice(0, 50).map(a => `<tr><td>${D.esc(a.at)}</td><td><strong>${D.esc(a.actor)}</strong></td><td>${D.esc(a.action)}</td></tr>`).join('') || `<tr><td colspan="3" class="muted">No audit entries yet.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  // =========================================================
+  // MANAGEMENT ACTIONS & EXPORTS
+  // =========================================================
+  function openEmployeeProfile(empId) {
+    global.IKAN_APP.setFilter('selectedPerson', empId, true);
+    global.IKAN_APP.nav('profiles');
+  }
+
+  function openPersonalAbsenceModal(attId) {
+    S.openModal('Log Verified Personal Absence (Section 20)', `
+      <form onsubmit="IKAN_MGMT.submitPersonalAbsence(event,'${attId}')">
+        <div class="grid-2">
+          <div class="field"><label>Duration (minutes) *</label><input type="number" name="durationMins" required min="5" value="60"></div>
+          <div class="field"><label>Reason *</label><input name="reason" required placeholder="e.g., Personal home visit"></div>
+        </div>
+        <div class="field"><label>Employee Explanation</label><input name="explanation" placeholder="Employee note or context"></div>
+        <button type="submit" class="btn-primary">Submit for Approval</button>
+      </form>
+    `);
+  }
+
+  function submitPersonalAbsence(e, attId) {
+    e.preventDefault();
+    const u = global.IKAN_APP.getUser();
+    const att = D.getState().attendance.find(a => a.id === attId);
+    if (!att) return;
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    att.personalDeductions = att.personalDeductions || [];
+    att.personalDeductions.push({ id: D.uid('pad'), durationMins: Number(fd.durationMins), reason: fd.reason.trim(), explanation: (fd.explanation || '').trim(), status: 'Pending', approvedBy: '', approvedAt: '' });
+    D.saveState(`Personal absence adjustment (${fd.durationMins}m) logged for verification`, u.role === 'admin' ? 'admin' : u.name);
+    document.getElementById('ikan-modal').close();
+    S.toast('Personal absence adjustment recorded.');
+    global.IKAN_APP.render();
+  }
+
+  function decidePersonalAbsence(attId, padId, decision) {
+    const u = global.IKAN_APP.getUser();
+    if (!u || (u.role !== 'admin' && !u.canApproveAttendance)) return S.toast('Not permitted.', true);
+    const att = D.getState().attendance.find(a => a.id === attId);
+    const rec = att && (att.personalDeductions || []).find(p => p.id === padId);
+    if (!rec) return;
+    rec.status = decision;
+    rec.approvedBy = u.role === 'admin' ? 'Administrator' : u.name;
+    rec.approvedAt = D.nowTimeHm() + ' UAE';
+    att.events.push({ time: D.nowTimeHm(), label: `Personal absence (${rec.durationMins}m) ${decision}`, mode: 'CORRECTION', durationMins: rec.durationMins, status: decision });
+    D.saveState(`Personal absence ${decision} (${rec.durationMins}m)`, u.role === 'admin' ? 'admin' : u.name);
+    S.toast(`Personal absence ${decision.toLowerCase()}.`);
+    global.IKAN_APP.render();
+  }
+
+  function convertVisitToTask(recordId) {
+    const u = global.IKAN_APP.getUser();
+    const v = D.getState().visits.find(x => x.recordId === recordId);
+    if (!v || !u) return;
+    D.getState().tasks.unshift({
+      id: D.uid('tsk'), salespersonId: v.salespersonId, title: `Follow-up: ${v.companyName} (${v.personName || v.meetingType})`,
+      priority: 'High', dueDate: D.todayIso(), instructions: v.remarks || v.description, status: 'Pending', createdAt: new Date().toISOString()
+    });
+    D.addNotification('salesperson', v.salespersonId, `New follow-up task assigned for ${v.companyName}`);
+    D.saveState(`Converted visit (${v.companyName}) into task`, u.role === 'admin' ? 'admin' : u.name);
+    document.getElementById('ikan-modal').close();
+    S.toast(`Task created for ${v.salespersonName}!`);
+    global.IKAN_APP.nav('tasks');
+  }
+
+  function createTask(e) {
+    e.preventDefault();
+    const u = global.IKAN_APP.getUser();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    D.getState().tasks.unshift({ id: D.uid('tsk'), salespersonId: fd.salespersonId, title: fd.title.trim(), priority: fd.priority, dueDate: fd.dueDate, instructions: (fd.instructions || '').trim(), status: 'Pending', createdAt: new Date().toISOString() });
+    D.addNotification('salesperson', fd.salespersonId, `New task assigned: ${fd.title.trim()}`);
+    D.saveState(`Task assigned: ${fd.title.trim()}`, u.role === 'admin' ? 'admin' : u.name);
+    S.toast('Task assigned.');
+    global.IKAN_APP.render();
+  }
+
+  function updateTaskStatus(id, status) {
+    const u = global.IKAN_APP.getUser();
+    const t = D.getState().tasks.find(x => x.id === id);
+    if (!t) return;
+    t.status = status;
+    D.saveState(`Task "${t.title}" marked ${status}`, u.role === 'admin' ? 'admin' : u.name);
+    S.toast(`Task marked ${status}.`);
+    global.IKAN_APP.render();
+  }
+
+  function saveMeetingReview(e) {
+    e.preventDefault();
+    const u = global.IKAN_APP.getUser();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    const st = D.getState();
+    const emp = fd.salespersonId === 'all' ? null : D.getAllEmployees().find(x => x.id === fd.salespersonId);
+    const visitsCount = st.visits.filter(v => !v.archivedEmployee && (!emp || v.salespersonId === emp.id)).length;
+    const autoSnapshot = `${visitsCount} active visits recorded · Latest sales sync: ${st.latestSalesUpdateDate || 'Pending'}`;
+    st.reviews.unshift({
+      id: D.uid('rev'), reviewDate: fd.reviewDate, scopeLabel: emp ? emp.name : 'Full Sales Team',
+      period: fd.period, nextReviewDate: fd.nextReviewDate || '', notes: fd.notes.trim(), actionItem: (fd.actionItem || '').trim(),
+      autoSnapshot, conductedBy: u.role === 'admin' ? 'Administrator' : u.name
+    });
+    if (fd.createTask && fd.actionItem && emp) {
+      st.tasks.unshift({ id: D.uid('tsk'), salespersonId: emp.id, title: fd.actionItem.trim(), priority: 'High', dueDate: fd.nextReviewDate || D.todayIso(), instructions: 'Created from Sales Meeting Review', status: 'Pending', createdAt: new Date().toISOString() });
+    }
+    D.saveState(`Sales meeting review recorded (${emp ? emp.name : 'Team'})`, u.role === 'admin' ? 'admin' : u.name);
+    S.toast('Sales meeting review saved.');
+    global.IKAN_APP.render();
+  }
+
+  function downloadFile(filename, mime, content) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+    a.download = filename;
+    a.click();
+  }
+
+  function exportVisitsCsv() {
+    const list = getFilteredVisits(global.IKAN_APP.getCtx());
+    const head = ['Date', 'Salesperson', 'Company', 'Company Type', 'Contact', 'Designation', 'Phone', 'Email', 'Meeting Type', 'Channel', 'Description', 'Remarks', 'Google Maps'];
+    const rows = [head, ...list.map(v => [v.date, v.salespersonName, v.companyName, v.companyType, v.personName, v.designation, `${v.countryCode} ${v.contactNumber}`.trim(), v.emailId, v.meetingType, v.channel, v.description, v.remarks, v.googleMapsLink])];
+    const csv = rows.map(r => r.map(c => `"${String(c || '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    downloadFile(`IKAN-Visit-Reports-${D.todayIso()}.csv`, 'text/csv;charset=utf-8;', csv);
+  }
+
+  function exportVisitsExcel() {
+    const list = getFilteredVisits(global.IKAN_APP.getCtx());
+    if (global.XLSX) {
+      const ws = global.XLSX.utils.json_to_sheet(list.map(v => ({ Date: v.date, Salesperson: v.salespersonName, Company: v.companyName, CompanyType: v.companyType, Contact: v.personName, MeetingType: v.meetingType, Channel: v.channel, Description: v.description, Remarks: v.remarks })));
+      const wb = global.XLSX.utils.book_new();
+      global.XLSX.utils.book_append_sheet(wb, ws, 'Visit Reports');
+      global.XLSX.writeFile(wb, `IKAN-Visit-Reports-${D.todayIso()}.xlsx`);
+    } else exportVisitsCsv();
+  }
+
+  function exportAttendanceCsv() {
+    const rows = [['Date', 'Employee', 'Start', 'End', 'Late (min)', 'Office (min)', 'Outside (min)', 'Credited (min)'], ...D.getState().attendance.map(a => {
+      const s = D.computeAttendanceSummary(a);
+      return [a.date, a.salespersonId, a.startTime, a.endTime || '', a.lateMinutes || 0, s.office, s.outside, s.credited];
+    })];
+    downloadFile(`IKAN-Attendance-${D.todayIso()}.csv`, 'text/csv;charset=utf-8;', rows.map(r => r.join(',')).join('\r\n'));
+  }
+
+  function toggleTvPause() { TV_PAUSED = !TV_PAUSED; global.IKAN_APP.render(); }
+  function setTvSlide(i) { TV_SLIDE = i; global.IKAN_APP.render(); }
+
+  // Admin Settings Actions
+  function saveCloudConfig(e) { e.preventDefault(); D.getState().settings.appsScriptUrl = e.target.elements.appsScriptUrl.value.trim(); D.saveState('Updated Cloud Sync URL', 'admin'); S.toast('Cloud URL saved.'); global.IKAN_APP.render(); }
+  async function manualCloudPush() { const r = await D.pushSyncPayload(true); S.toast(r.message, !r.ok); global.IKAN_APP.render(); }
+  async function manualCloudPull() { const r = await D.pullSyncPayload(false); S.toast(r.message, !r.ok); global.IKAN_APP.render(); }
+  function downloadBackupJson() { downloadFile(`IKAN-Central-Backup-${D.todayIso()}.json`, 'application/json', JSON.stringify(D.getState(), null, 2)); }
+  function saveGeofenceConfig(e) {
+    e.preventDefault();
+    const s = D.getState().settings, f = e.target.elements;
+    s.officeLat = Number(f.officeLat.value); s.officeLng = Number(f.officeLng.value); s.geofenceRadiusM = Number(f.geofenceRadiusM.value);
+    s.gpsAccuracyThresholdM = Number(f.gpsAccuracyThresholdM.value); s.shiftStart = f.shiftStart.value; s.shiftEnd = f.shiftEnd.value;
+    s.graceMinutes = Number(f.graceMinutes.value); s.gpsRetentionDays = Number(f.gpsRetentionDays.value);
+    D.saveState('Updated geofence & shift policy', 'admin'); S.toast('Policy settings saved.'); global.IKAN_APP.render();
+  }
+  function addNewEmployee(e) {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    const id = fd.name.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!id) return;
+    const st = D.getState();
+    st.employees.push({ id, name: fd.name.trim(), email: fd.email.trim(), joiningDate: fd.joiningDate || D.todayIso(), department: 'Sales Department', active: true, aliases: [id] });
+    st.passwords[id] = 'ikan123';
+    st.leaveBalances[id] = { entitlement: 30, carryForward: 0, usedOpening: 0, hrConfirmed: false };
+    D.saveState(`Added employee ${fd.name.trim()}`, 'admin'); S.toast(`Added ${fd.name.trim()} (initial password: ikan123).`); global.IKAN_APP.render();
+  }
+  function saveLeaveBalances(e) {
+    e.preventDefault();
+    const st = D.getState(), f = e.target.elements;
+    D.getActiveEmployees().forEach(emp => {
+      st.leaveBalances[emp.id] = { entitlement: Number(f['ent_' + emp.id].value || 30), carryForward: Math.min(15, Number(f['cf_' + emp.id].value || 0)), usedOpening: Number(f['used_' + emp.id].value || 0), hrConfirmed: true };
+    });
+    D.saveState('Confirmed HR opening leave balances', 'admin'); S.toast('HR leave balances confirmed.'); global.IKAN_APP.render();
+  }
+  function saveCompanyTypes(e) {
+    e.preventDefault();
+    const lines = e.target.elements.companyTypes.value.split('\n').map(x => x.trim()).filter(Boolean);
+    if (lines.length) { D.getState().settings.companyTypes = lines; D.saveState('Updated company types list', 'admin'); S.toast('Company types updated.'); }
+  }
+  function savePasswordChange(e) {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    D.getState().passwords[fd.acct] = fd.newPw;
+    D.saveState(`Updated password for ${fd.acct === 'ikan_sysadmin' ? 'Administrator' : fd.acct}`, 'admin');
+    e.target.reset(); S.toast('Password updated.');
+  }
+
+  global.IKAN_MGMT = {
+    renderMgmtOverview, renderEmployeeProfiles, renderLiveTracking, renderAttendanceAnalytics, renderFieldTrips,
+    renderVisitReports, viewVisitDetail, renderCustomerDatabase, renderSalesPerformance, renderTasksView, renderSalesMeetingReview,
+    renderTvDisplay, stopTvTimers, toggleTvPause, setTvSlide, renderAdminSettings,
+    openEmployeeProfile, openPersonalAbsenceModal, submitPersonalAbsence, decidePersonalAbsence,
+    convertVisitToTask, createTask, updateTaskStatus, saveMeetingReview,
+    exportVisitsCsv, exportVisitsExcel, exportAttendanceCsv,
+    saveCloudConfig, manualCloudPush, manualCloudPull, downloadBackupJson, saveGeofenceConfig, addNewEmployee, saveLeaveBalances, saveCompanyTypes, savePasswordChange
+  };
+})(window);
