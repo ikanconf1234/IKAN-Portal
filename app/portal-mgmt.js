@@ -58,8 +58,17 @@
     const dashFocus = ctx.dashFocus || 'all'; // 'all' | 'adil' | 'ajay' | 'jenny'
     const focusId = dashFocus !== 'all' && activeEmps.some(e => e.id === dashFocus) ? dashFocus : (ctx.dashRep && activeEmps.some(e => e.id === ctx.dashRep) ? ctx.dashRep : activeEmps[0].id);
 
-    // Top 1-Click Selector Bar: All Team | Adil | Ajay | Jenny (Never need to click left sidebar tabs!)
+    // Top 1-Click Selector Bar: All Team | Adil | Ajay | Jenny + 1-Click Full Demo Toggle
+    const demoBanner = D.isDemoMode() ? `
+      <div class="between mb-12" style="background:linear-gradient(90deg,#fffbeb,#fef3c7);border:1.5px solid #f59e0b;border-radius:12px;padding:10px 16px;gap:10px">
+        <div style="font-size:13px;color:#78350f">
+          <strong>🎬 FULL DEMO MODE ACTIVE</strong> — Complete live-style Dubai workday loaded for <strong>Adil, Ajay &amp; Jenny</strong> (GPS routes, 50m Field Trips, Meetings, Tasks, Leave, Chat &amp; Sales). Your real Google Sheet is 100% safe &amp; untouched.
+        </div>
+        <button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.toggleDemoMode()">✖ Exit Demo &amp; Restore Real Data</button>
+      </div>
+    ` : '';
     const selectorBar = `
+      ${demoBanner}
       <div class="card mb-16" style="padding:12px 16px">
         <div class="between" style="gap:10px">
           <div class="row" style="gap:8px">
@@ -76,6 +85,9 @@
             }).join('')}
           </div>
           <div class="row" style="gap:6px">
+            ${D.isDemoMode()
+              ? `<button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.toggleDemoMode()">✖ Exit Demo</button>`
+              : `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.toggleDemoMode()">🎬 Full Demo (All 3)</button>`}
             ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.nav('settings')">Settings</button>` : ''}
             <button type="button" class="btn-sm" onclick="IKAN_APP.nav('tv')">Office TV</button>
           </div>
@@ -3280,7 +3292,26 @@
     reader.readAsText(file);
   }
 
+  function toggleDemoMode() {
+    if (D.isDemoMode()) {
+      D.exitDemoMode();
+      S.toast('Exited Demo Mode — Real live database restored.');
+    } else {
+      D.enterDemoMode();
+      const today = D.todayIso();
+      if (global.IKAN_APP && global.IKAN_APP.setFilter) {
+        global.IKAN_APP.setFilter('dashDate', today);
+        global.IKAN_APP.setFilter('dashCalYm', today.slice(0, 7));
+        global.IKAN_APP.setFilter('liveDate', today);
+        global.IKAN_APP.setFilter('liveCalYm', today.slice(0, 7));
+      }
+      S.toast('Full Demo Mode loaded for Adil, Ajay & Jenny! Live data is 100% protected.');
+    }
+    if (global.IKAN_APP) global.IKAN_APP.render();
+  }
+
   global.IKAN_MGMT = {
+    toggleDemoMode,
     renderMgmtOverview, renderEmployeeProfiles, renderLiveTracking, renderAttendanceAnalytics, renderFieldTrips,
     renderVisitReports, viewVisitDetail, renderCustomerDatabase, renderSalesPerformance, renderTasksView, renderSalesMeetingReview,
     renderTvDisplay, stopTvTimers, toggleTvPause, setTvSlide, renderAdminSettings,

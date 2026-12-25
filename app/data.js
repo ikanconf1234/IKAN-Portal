@@ -383,6 +383,9 @@
     }
   }
 
+  let DEMO_MODE = false;
+  let REAL_STATE_BACKUP = null;
+
   function saveState(auditAction, actorRole) {
     const keepDays = Math.max(7, Number(STATE.settings.gpsRetentionDays || 90));
     const cutoff = new Date(Date.now() - keepDays * 86400000).toISOString().slice(0, 10);
@@ -397,6 +400,8 @@
       });
       if (STATE.auditLog.length > 500) STATE.auditLog.length = 500;
     }
+    // Never overwrite localStorage or live Google Sheet while Demo Mode is active
+    if (DEMO_MODE) return;
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE)); } catch (e) { console.warn(e); }
 
     if (STATE.settings.appsScriptUrl && STATE.settings.autoSyncEnabled) {
@@ -410,6 +415,7 @@
   }
 
   async function pushSyncPayload(isAdminOverwrite) {
+    if (DEMO_MODE) return { ok: true, message: 'Demo Mode active (cloud sync paused).' };
     const url = (STATE.settings.appsScriptUrl || '').trim();
     if (!url) return { ok: false, message: 'Cloud URL not yet configured.' };
     try {
@@ -435,6 +441,7 @@
 
   let LAST_SIG = '';
   async function pullSyncPayload(silent) {
+    if (DEMO_MODE) return { ok: true, message: 'Demo Mode active.' };
     const url = (STATE.settings.appsScriptUrl || '').trim();
     if (!url) return { ok: false, message: 'Cloud URL not configured.' };
     try {
@@ -668,14 +675,196 @@
     return alerts;
   }
 
-  if (STATE.settings.appsScriptUrl && STATE.settings.autoSyncEnabled) {
+  // Safe In-Memory Full Demo Mode for ALL 3 Active Salespersons (Adil, Ajay, Jenny)
+  // Never writes to localStorage or Google Sheets — Exit Demo restores exact live data instantly!
+  function addDaysIso(iso, delta) {
+    const d = new Date(iso + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function enterDemoMode() {
+    if (DEMO_MODE) return;
+    REAL_STATE_BACKUP = JSON.parse(JSON.stringify(STATE));
+    DEMO_MODE = true;
+    const today = todayIso();
+    const tmrw = addDaysIso(today, 1);
+    const nextWk = addDaysIso(today, 6);
+    const nextWkEnd = addDaysIso(today, 10);
+    const nextMo = addDaysIso(today, 18);
+    const nextMoEnd = addDaysIso(today, 20);
+    const nowHm = nowTimeHm();
+    const oLat = Number(STATE.settings.officeLat || 25.1080264);
+    const oLng = Number(STATE.settings.officeLng || 55.2265437);
+
+    // Replace only today's attendance entries for clean demo showcase, keeping all history intact
+    STATE.attendance = (STATE.attendance || []).filter(a => a.date !== today);
+    STATE.attendance.unshift(
+      {
+        id: 'demo-att-adil', salespersonId: 'adil', date: today, startTime: '07:02', endTime: '', lateMinutes: 0,
+        workLocation: 'Field', insideOffice: false, outsideMinutes: 215, travelDistanceM: 34600,
+        lastLat: '25.112400', lastLng: '55.139000', lastLocationLabel: 'Golden Mile, Palm Jumeirah, Dubai', lastGpsAt: nowHm + ' UAE',
+        fieldTrips: [
+          { tripNumber: 1, departTime: '09:00', returnTime: '11:35', durationMins: 155, distanceM: 18400 },
+          { tripNumber: 2, departTime: '13:15', returnTime: '', durationMins: 60, distanceM: 16200 }
+        ],
+        detectedStops: [], personalDeductions: [],
+        routePoints: [
+          { t: '07:02', lat: oLat, lng: oLng, acc: 12, insideOffice: true, distM: 8, placeName: 'IKAN Office, Al Quoz, Dubai', label: 'Start Work — IKAN Office' },
+          { t: '09:00', lat: 25.1095, lng: 55.2280, acc: 15, insideOffice: false, distM: 210, placeName: 'Al Quoz Industrial Area 3, Dubai', label: 'Office Exit (Field Trip 01)' },
+          { t: '09:28', lat: 25.1865, lng: 55.2744, acc: 14, insideOffice: false, distM: 9850, placeName: 'Business Bay, Dubai', label: 'Customer Stop — Emaar Development' },
+          { t: '10:45', lat: 25.1462, lng: 55.2338, acc: 16, insideOffice: false, distM: 4320, placeName: 'Al Quoz 3, Sheikh Zayed Road, Dubai', label: 'Customer Stop — Al Habtoor Marble' },
+          { t: '11:35', lat: oLat, lng: oLng, acc: 11, insideOffice: true, distM: 12, placeName: 'IKAN Office, Al Quoz, Dubai', label: 'Returned to IKAN Office' },
+          { t: '13:15', lat: 25.1072, lng: 55.2215, acc: 18, insideOffice: false, distM: 520, placeName: 'Umm Suqeim Street, Al Barsha, Dubai', label: 'Office Exit (Field Trip 02)' },
+          { t: '13:45', lat: 25.1124, lng: 55.1390, acc: 14, insideOffice: false, distM: 8850, placeName: 'Golden Mile, Palm Jumeirah, Dubai', label: 'Customer Stop — Nakheel Properties' }
+        ],
+        events: [
+          { time: '07:02', label: 'Start Work — Inside IKAN Office (50m geofence verified)', mode: 'MANUAL', status: 'In Office' },
+          { time: '09:00', label: 'Office Departure — FIELD TRIP 01 started automatically', mode: 'AUTO', status: 'Field Work' },
+          { time: '09:28', label: 'Meeting Report submitted — Emaar Development PJSC (Business Bay)', mode: 'MANUAL', status: 'Submitted' },
+          { time: '10:45', label: 'Meeting Report submitted — Al Habtoor Marble & Stone LLC (Al Quoz)', mode: 'MANUAL', status: 'Submitted' },
+          { time: '11:35', label: 'Returned to IKAN Office — FIELD TRIP 01 closed (2h 35m · 18.4 km)', mode: 'AUTO', status: 'In Office' },
+          { time: '13:15', label: 'Second Office Departure — FIELD TRIP 02 started automatically', mode: 'AUTO', status: 'Field Work' },
+          { time: '13:45', label: 'Meeting Report submitted — Nakheel Properties (Palm Jumeirah)', mode: 'MANUAL', status: 'Submitted' }
+        ]
+      },
+      {
+        id: 'demo-att-ajay', salespersonId: 'ajay', date: today, startTime: '07:12', endTime: '', lateMinutes: 0,
+        workLocation: 'In office', insideOffice: true, outsideMinutes: 200, travelDistanceM: 26800,
+        lastLat: String(oLat), lastLng: String(oLng), lastLocationLabel: 'IKAN Office, Al Quoz, Dubai', lastGpsAt: nowHm + ' UAE',
+        fieldTrips: [
+          { tripNumber: 1, departTime: '08:45', returnTime: '12:05', durationMins: 200, distanceM: 26800 }
+        ],
+        detectedStops: [], personalDeductions: [],
+        routePoints: [
+          { t: '07:12', lat: oLat, lng: oLng, acc: 10, insideOffice: true, distM: 6, placeName: 'IKAN Office, Al Quoz, Dubai', label: 'Start Work — IKAN Office' },
+          { t: '08:45', lat: 25.1055, lng: 55.2210, acc: 15, insideOffice: false, distM: 610, placeName: 'Al Barsha South, Dubai', label: 'Office Exit (Field Trip 01)' },
+          { t: '09:20', lat: 25.0805, lng: 55.1403, acc: 13, insideOffice: false, distM: 9250, placeName: 'Dubai Marina, Dubai', label: 'Customer Stop — Sobha Constructions' },
+          { t: '10:40', lat: 25.0719, lng: 55.1456, acc: 15, insideOffice: false, distM: 9040, placeName: 'Jumeirah Lakes Towers (JLT), Dubai', label: 'Customer Stop — Damac Properties' },
+          { t: '12:05', lat: oLat, lng: oLng, acc: 11, insideOffice: true, distM: 9, placeName: 'IKAN Office, Al Quoz, Dubai', label: 'Returned to IKAN Office' }
+        ],
+        events: [
+          { time: '07:12', label: 'Start Work — Inside IKAN Office (within 15-min grace period)', mode: 'MANUAL', status: 'In Office' },
+          { time: '08:45', label: 'Office Departure — FIELD TRIP 01 started automatically', mode: 'AUTO', status: 'Field Work' },
+          { time: '09:20', label: 'Meeting Report submitted — Sobha Constructions LLC (Dubai Marina)', mode: 'MANUAL', status: 'Submitted' },
+          { time: '10:40', label: 'Meeting Report submitted — Damac Properties Engineering (JLT)', mode: 'MANUAL', status: 'Submitted' },
+          { time: '12:05', label: 'Returned to IKAN Office — FIELD TRIP 01 closed (3h 20m · 26.8 km)', mode: 'AUTO', status: 'In Office' }
+        ]
+      },
+      {
+        id: 'demo-att-jenny', salespersonId: 'jenny', date: today, startTime: '07:22', endTime: '16:30', lateMinutes: 22,
+        workLocation: 'In office', insideOffice: true, outsideMinutes: 280, travelDistanceM: 38200,
+        lastLat: String(oLat), lastLng: String(oLng), lastLocationLabel: 'IKAN Office, Al Quoz, Dubai', lastGpsAt: '16:30 UAE',
+        fieldTrips: [
+          { tripNumber: 1, departTime: '09:10', returnTime: '13:50', durationMins: 280, distanceM: 38200 }
+        ],
+        detectedStops: [], personalDeductions: [],
+        routePoints: [
+          { t: '07:22', lat: oLat, lng: oLng, acc: 12, insideOffice: true, distM: 10, placeName: 'IKAN Office, Al Quoz, Dubai', label: 'Start Work — IKAN Office (22m late)' },
+          { t: '09:10', lat: 25.1112, lng: 55.2310, acc: 16, insideOffice: false, distM: 580, placeName: 'Al Khail Road, Al Quoz, Dubai', label: 'Office Exit (Field Trip 01)' },
+          { t: '09:40', lat: 25.1972, lng: 55.2744, acc: 14, insideOffice: false, distM: 10950, placeName: 'Downtown Dubai, Dubai', label: 'Customer Stop — Arabtec Interior Fit-Out' },
+          { t: '11:05', lat: 25.1066, lng: 55.2439, acc: 13, insideOffice: false, distM: 1760, placeName: 'Dubai Hills Estate, Dubai', label: 'Customer Stop — Meraas Project Management' },
+          { t: '12:30', lat: 25.2220, lng: 55.3531, acc: 15, insideOffice: false, distM: 18100, placeName: 'Dubai Festival City, Dubai', label: 'Customer Stop — Al Futtaim Contracting' },
+          { t: '13:50', lat: oLat, lng: oLng, acc: 11, insideOffice: true, distM: 8, placeName: 'IKAN Office, Al Quoz, Dubai', label: 'Returned to IKAN Office' },
+          { t: '16:30', lat: oLat, lng: oLng, acc: 10, insideOffice: true, distM: 7, placeName: 'IKAN Office, Al Quoz, Dubai', label: 'End Work — Shift Completed' }
+        ],
+        events: [
+          { time: '07:22', label: 'Start Work — Inside IKAN Office (22m late — after 07:15 grace)', mode: 'MANUAL', status: 'In Office' },
+          { time: '09:10', label: 'Office Departure — FIELD TRIP 01 started automatically', mode: 'AUTO', status: 'Field Work' },
+          { time: '09:40', label: 'Meeting Report submitted — Arabtec Interior Fit-Out (Downtown Dubai)', mode: 'MANUAL', status: 'Submitted' },
+          { time: '11:05', label: 'Meeting Report submitted — Meraas Project Management (Dubai Hills)', mode: 'MANUAL', status: 'Submitted' },
+          { time: '12:30', label: 'Meeting Report submitted — Al Futtaim Contracting (Festival City)', mode: 'MANUAL', status: 'Submitted' },
+          { time: '13:50', label: 'Returned to IKAN Office — FIELD TRIP 01 closed (4h 40m · 38.2 km)', mode: 'AUTO', status: 'In Office' },
+          { time: '16:30', label: 'End Work — Shift completed & GPS tracking stopped', mode: 'MANUAL', status: 'Work Completed' }
+        ]
+      }
+    );
+
+    const demoVisits = [
+      { recordId: 'demo-v-1', salespersonId: 'adil', salespersonName: 'Adil', archivedEmployee: false, date: today, companyName: 'Emaar Development PJSC', companyType: 'Developer', personName: 'Eng. Tariq Al Mansoori', designation: 'Senior QA/QC Manager', countryCode: '+971', contactNumber: '504128890', emailId: 't.mansoori@emaar.ae', meetingType: 'Project Site Visit', channel: 'Physical', description: 'Reviewed AquaMix Flexible Tile Adhesive & Epoxy Grout mock-up for Creek Harbour Tower 4 podium.', remarks: 'Technical submittal approved; commercial quotation requested by Monday.', latitude: '25.1865', longitude: '55.2744', placeName: 'Business Bay, Dubai', googleMapsLink: 'https://www.google.com/maps?q=25.1865,55.2744', fieldTripNumber: 1, arrivalTime: '09:28', departureTime: '10:15', estimatedDurationMins: 47, timestamp: today + 'T09:28:00', status: 'Submitted' },
+      { recordId: 'demo-v-2', salespersonId: 'adil', salespersonName: 'Adil', archivedEmployee: false, date: today, companyName: 'Al Habtoor Marble & Stone LLC', companyType: 'Marble Contractor', personName: 'Rami Haddad', designation: 'Procurement Manager', countryCode: '+971', contactNumber: '558214430', emailId: 'rami@habtoormarble.ae', meetingType: 'Sample Submission', channel: 'Physical', description: 'Submitted 20kg white marble stone adhesive & stain-proof penetrating sealer sample kit.', remarks: 'Trial scheduled for Thursday morning on site.', latitude: '25.1462', longitude: '55.2338', placeName: 'Al Quoz 3, Sheikh Zayed Road, Dubai', googleMapsLink: 'https://www.google.com/maps?q=25.1462,55.2338', fieldTripNumber: 1, arrivalTime: '10:45', departureTime: '11:20', estimatedDurationMins: 35, timestamp: today + 'T10:45:00', status: 'Submitted' },
+      { recordId: 'demo-v-3', salespersonId: 'adil', salespersonName: 'Adil', archivedEmployee: false, date: today, companyName: 'Nakheel Properties', companyType: 'Developer', personName: 'Nadia Khoury', designation: 'Project Architect', countryCode: '+971', contactNumber: '529013345', emailId: 'nkhoury@nakheel.com', meetingType: 'Quotation Follow-up', channel: 'Physical', description: 'Followed up on AED 185,000 waterproofing & balcony sealant package for Palm West Beach villas.', remarks: 'Shortlisted in top 2 suppliers; final price negotiation next week.', latitude: '25.1124', longitude: '55.1390', placeName: 'Golden Mile, Palm Jumeirah, Dubai', googleMapsLink: 'https://www.google.com/maps?q=25.1124,55.1390', fieldTripNumber: 2, arrivalTime: '13:45', departureTime: '14:25', estimatedDurationMins: 40, timestamp: today + 'T13:45:00', status: 'Submitted' },
+      { recordId: 'demo-v-4', salespersonId: 'ajay', salespersonName: 'Ajay', archivedEmployee: false, date: today, companyName: 'Sobha Constructions LLC', companyType: 'Main Contractor', personName: 'Suresh Menon', designation: 'Project Manager', countryCode: '+971', contactNumber: '506541290', emailId: 'suresh.m@sobhaconstructions.com', meetingType: 'Main Contractor Meeting', channel: 'Physical', description: 'Discussed bulk monthly call-off order for AquaMix C2TE S1 adhesive across 3 Marina residential towers.', remarks: 'Confirmed 45 pallets initial delivery schedule.', latitude: '25.0805', longitude: '55.1403', placeName: 'Dubai Marina, Dubai', googleMapsLink: 'https://www.google.com/maps?q=25.0805,55.1403', fieldTripNumber: 1, arrivalTime: '09:20', departureTime: '10:10', estimatedDurationMins: 50, timestamp: today + 'T09:20:00', status: 'Submitted' },
+      { recordId: 'demo-v-5', salespersonId: 'ajay', salespersonName: 'Ajay', archivedEmployee: false, date: today, companyName: 'Damac Properties Engineering', companyType: 'Developer', personName: 'Faisal Al Suwaidi', designation: 'Materials Engineer', countryCode: '+971', contactNumber: '563409821', emailId: 'faisal.s@damacgroup.com', meetingType: 'Material Submittal Follow-up', channel: 'Physical', description: 'Submitted revised TDS & DCL test certificates for AquaMix Polymer Modified Grout.', remarks: 'Approval expected within 4 working days.', latitude: '25.0719', longitude: '55.1456', placeName: 'Jumeirah Lakes Towers (JLT), Dubai', googleMapsLink: 'https://www.google.com/maps?q=25.0719,55.1456', fieldTripNumber: 1, arrivalTime: '10:40', departureTime: '11:30', estimatedDurationMins: 50, timestamp: today + 'T10:40:00', status: 'Submitted' },
+      { recordId: 'demo-v-6', salespersonId: 'jenny', salespersonName: 'Jenny', archivedEmployee: false, date: today, companyName: 'Arabtec Interior Fit-Out', companyType: 'Fit-Out Contractor', personName: 'Elena Petrova', designation: 'Lead Interior Designer', countryCode: '+971', contactNumber: '509872310', emailId: 'elena@arabtecfitout.ae', meetingType: 'Architect / Interior Designer Meeting', channel: 'Physical', description: 'Presented new designer grout shade card (24 colors) & large-format porcelain slab adhesive.', remarks: 'Specified AquaMix in luxury penthouse BOQ.', latitude: '25.1972', longitude: '55.2744', placeName: 'Downtown Dubai, Dubai', googleMapsLink: 'https://www.google.com/maps?q=25.1972,55.2744', fieldTripNumber: 1, arrivalTime: '09:40', departureTime: '10:25', estimatedDurationMins: 45, timestamp: today + 'T09:40:00', status: 'Submitted' },
+      { recordId: 'demo-v-7', salespersonId: 'jenny', salespersonName: 'Jenny', archivedEmployee: false, date: today, companyName: 'Meraas Project Management', companyType: 'Developer', personName: 'Khaled Darwish', designation: 'Technical Director', countryCode: '+971', contactNumber: '552198740', emailId: 'kdarwish@meraas.ae', meetingType: 'Product Presentation', channel: 'Physical', description: 'Full technical presentation on AquaMix Wet Area Waterproofing Membrane & Acoustic Underlay.', remarks: 'Requested vendor registration form for 2027 projects.', latitude: '25.1066', longitude: '55.2439', placeName: 'Dubai Hills Estate, Dubai', googleMapsLink: 'https://www.google.com/maps?q=25.1066,55.2439', fieldTripNumber: 1, arrivalTime: '11:05', departureTime: '11:55', estimatedDurationMins: 50, timestamp: today + 'T11:05:00', status: 'Submitted' },
+      { recordId: 'demo-v-8', salespersonId: 'jenny', salespersonName: 'Jenny', archivedEmployee: false, date: today, companyName: 'Al Futtaim Contracting', companyType: 'Main Contractor', personName: 'Deepak Sharma', designation: 'Senior Buyer', countryCode: '+971', contactNumber: '527789012', emailId: 'deepak.sharma@alfuttaim.com', meetingType: 'Quotation Submission', channel: 'Physical', description: 'Hand-delivered commercial quotation (AED 145,000) for Festival City retail flooring renovation.', remarks: 'PO confirmation expected before month-end.', latitude: '25.2220', longitude: '55.3531', placeName: 'Dubai Festival City, Dubai', googleMapsLink: 'https://www.google.com/maps?q=25.2220,55.3531', fieldTripNumber: 1, arrivalTime: '12:30', departureTime: '13:15', estimatedDurationMins: 45, timestamp: today + 'T12:30:00', status: 'Submitted' }
+    ];
+    STATE.visits = [...demoVisits, ...(STATE.visits || []).filter(v => !String(v.recordId).startsWith('demo-v-'))];
+
+    STATE.tasks = [
+      { id: 'demo-t-1', salespersonId: 'adil', title: 'Send revised Creek Harbour quotation to Emaar QA/QC', description: 'Include updated DCL test report & 45-day payment terms.', priority: 'High', dueDate: tmrw, status: 'In Progress', assignedBy: 'Shylesh', createdAt: today + ' 08:30 UAE', remarks: 'Draft pricing checked with Accounts.' },
+      { id: 'demo-t-2', salespersonId: 'adil', title: 'Arrange 20kg Marble Adhesive trial at Al Habtoor site', description: 'Coordinate warehouse dispatch for Thursday 09:00.', priority: 'Medium', dueDate: today, status: 'Completed', assignedBy: 'Shylesh', createdAt: today + ' 07:45 UAE', remarks: 'Sample delivered during Field Trip 01.' },
+      { id: 'demo-t-3', salespersonId: 'ajay', title: 'Confirm 45-pallet delivery schedule with Sobha Marina', description: 'Verify warehouse stock for C2TE S1 grey & white.', priority: 'High', dueDate: tmrw, status: 'Pending', assignedBy: 'Shylesh', createdAt: today + ' 11:00 UAE', remarks: '' },
+      { id: 'demo-t-4', salespersonId: 'ajay', title: 'Submit DCL Polymer Grout certificates to Damac JLT', description: 'Attach latest technical data sheets.', priority: 'Medium', dueDate: today, status: 'Completed', assignedBy: 'Shylesh', createdAt: today + ' 08:00 UAE', remarks: 'Handed over in person at JLT Cluster I.' },
+      { id: 'demo-t-5', salespersonId: 'jenny', title: 'Submit Meraas 2027 vendor prequalification dossier', description: 'Include trade license, ISO cert & AquaMix project reference list.', priority: 'High', dueDate: tmrw, status: 'In Progress', assignedBy: 'Shylesh', createdAt: today + ' 12:10 UAE', remarks: 'Collecting reference letters.' },
+      { id: 'demo-t-6', salespersonId: 'jenny', title: 'Follow up on Al Futtaim AED 145K Festival City PO', description: 'Call Senior Buyer Deepak Sharma before 15:00.', priority: 'High', dueDate: nextWk, status: 'Pending', assignedBy: 'Shylesh', createdAt: today + ' 13:30 UAE', remarks: '' },
+      ...(STATE.tasks || []).filter(t => !String(t.id).startsWith('demo-t-'))
+    ];
+
+    STATE.leaveRequests = [
+      { id: 'demo-lv-1', salespersonId: 'adil', salespersonName: 'Adil', type: 'Annual Leave', startDate: nextMo, endDate: nextMoEnd, days: 3, reason: 'Family travel — handover prepared for Ajay during absence.', status: 'Pending', submittedAt: today + ' 08:15 UAE', managerRemarks: '' },
+      { id: 'demo-lv-2', salespersonId: 'ajay', salespersonName: 'Ajay', type: 'Vacation', startDate: nextWk, endDate: nextWkEnd, days: 5, reason: 'Planned annual family vacation (approved in advance).', status: 'Approved', submittedAt: addDaysIso(today, -4) + ' 10:00 UAE', decidedBy: 'Shylesh', decidedAt: addDaysIso(today, -3) + ' 14:20 UAE', managerRemarks: 'Approved. Safe travels!' },
+      { id: 'demo-lv-3', salespersonId: 'jenny', salespersonName: 'Jenny', type: 'Annual Leave', startDate: addDaysIso(today, 25), endDate: addDaysIso(today, 27), days: 3, reason: 'Personal family commitment.', status: 'Pending', submittedAt: today + ' 14:00 UAE', managerRemarks: '' },
+      ...(STATE.leaveRequests || []).filter(r => !String(r.id).startsWith('demo-lv-'))
+    ];
+
+    STATE.chatMessages = [
+      { id: 'demo-c-1', employeeId: 'adil', senderId: 'shylesh', senderName: 'Shylesh', senderRole: 'manager', text: 'Good morning Adil! Please share an update right after the Emaar Business Bay site visit.', at: today + ' 08:40 UAE' },
+      { id: 'demo-c-2', employeeId: 'adil', senderId: 'adil', senderName: 'Adil', senderRole: 'salesperson', text: 'Done sir — mock-up approved by Eng. Tariq! Visit report submitted with GPS & moving to Al Habtoor next.', at: today + ' 10:18 UAE' },
+      { id: 'demo-c-3', employeeId: 'ajay', senderId: 'ajay', senderName: 'Ajay', senderRole: 'salesperson', text: 'Back in office after Sobha Marina & Damac JLT visits. Sobha confirmed 45 pallets call-off.', at: today + ' 12:12 UAE' },
+      { id: 'demo-c-4', employeeId: 'ajay', senderId: 'shylesh', senderName: 'Shylesh', senderRole: 'manager', text: 'Excellent work Ajay! Let’s finalize dispatch dates with warehouse today.', at: today + ' 12:18 UAE' },
+      { id: 'demo-c-5', employeeId: 'jenny', senderId: 'jenny', senderName: 'Jenny', senderRole: 'salesperson', text: 'Submitted AED 145K quotation to Al Futtaim & completed Meraas presentation. All 3 visit reports logged!', at: today + ' 14:05 UAE' },
+      { id: 'demo-c-6', employeeId: 'jenny', senderId: 'shylesh', senderName: 'Shylesh', senderRole: 'manager', text: 'Great job Jenny! Please send the Meraas prequalification pack tomorrow morning.', at: today + ' 14:15 UAE' },
+      ...(STATE.chatMessages || []).filter(m => !String(m.id).startsWith('demo-c-'))
+    ];
+
+    STATE.meetingReviews = [
+      { id: 'demo-rev-1', reviewDate: today, period: 'Weekly Review', employees: ['Adil', 'Ajay', 'Jenny'], notes: 'Strong Dubai project pipeline across Emaar, Sobha, Meraas & Al Futtaim. All field trips tracked smoothly with 50m office geofence.', decisions: 'Prioritize Creek Harbour & Festival City closures before month-end.', nextReviewDate: nextWk, createdBy: 'Shylesh' },
+      ...(STATE.meetingReviews || []).filter(r => !String(r.id).startsWith('demo-rev-'))
+    ];
+
+    // Ensure 2026 Sales charts are populated (uses existing live Accounts Excel data if present, else real Jan-Nov 2026 actuals)
+    const s26 = STATE.salesData['2026'] || createEmptySalesYear();
+    const hasLiveSales = ['adil', 'ajay', 'jenny'].some(id => s26[id] && (s26[id].monthlyActuals || []).some(v => v !== null && v !== ''));
+    if (!hasLiveSales) {
+      s26.adil = { annualTarget: 1991400, monthlyTargets: Array(12).fill(165950), quarterlyTargets: [497850, 497850, 497850, 497850], monthlyActuals: [96313.42, 157611.15, 82645.20, 93729.60, 90058.80, 115022.30, 100876.95, 249989.79, 300591.57, 127574.50, 156458.50, null], warnings: [] };
+      s26.jenny = { annualTarget: 1620000, monthlyTargets: Array(12).fill(135000), quarterlyTargets: [405000, 405000, 405000, 405000], monthlyActuals: [112450.00, 128900.50, 134210.00, 119850.25, 141320.00, 126740.46, 138450.00, 149210.00, 132680.00, 129540.00, 130566.00, null], warnings: [] };
+      s26.ajay = { annualTarget: 1200000, monthlyTargets: Array(12).fill(100000), quarterlyTargets: [300000, 300000, 300000, 300000], monthlyActuals: [64210.00, 72540.30, 79800.00, 68450.00, 81200.50, 76900.00, 71420.80, 84500.00, 79210.00, 69820.00, 71202.00, null], warnings: [] };
+      STATE.salesData['2026'] = s26;
+      STATE.latestSalesUpdateDate = today;
+    }
+    STATE.lastSyncAt = 'Demo Mode (Safe)';
+  }
+
+  function exitDemoMode() {
+    if (!DEMO_MODE) return;
+    DEMO_MODE = false;
+    if (REAL_STATE_BACKUP) {
+      STATE = REAL_STATE_BACKUP;
+      REAL_STATE_BACKUP = null;
+    } else {
+      STATE = loadState();
+    }
+  }
+
+  // Optional URL auto-demo (?demo=1) for instant Boss presentation links
+  try {
+    if (new URLSearchParams(global.location && global.location.search || '').get('demo') === '1') {
+      enterDemoMode();
+    }
+  } catch {}
+
+  if (STATE.settings.appsScriptUrl && STATE.settings.autoSyncEnabled && !DEMO_MODE) {
     setTimeout(() => { void pullSyncPayload(true); }, 400);
-    setInterval(() => { if (document.visibilityState === 'visible') void pullSyncPayload(true); }, 45000);
+    setInterval(() => { if (!DEMO_MODE && document.visibilityState === 'visible') void pullSyncPayload(true); }, 45000);
   }
 
   global.IKAN_DATA = {
     PORTAL_MODE, ASSETS, MANAGEMENT_USERS, ACCOUNTS_USERS, MONTHS, MONTHS_FULL, NON_PHYSICAL_TYPES,
     getState: () => STATE,
+    isDemoMode: () => DEMO_MODE,
+    enterDemoMode, exitDemoMode,
     getActiveEmployees, getAllEmployees,
     saveState, pushSyncPayload, pullSyncPayload,
     authenticate, saveSession, loadSession,
