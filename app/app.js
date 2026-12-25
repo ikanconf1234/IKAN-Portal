@@ -54,11 +54,10 @@
 
     if (user.role === 'salesperson') {
       return [
-        { id: 'home', label: 'Home', pages: ['home'] },
-        { id: 'meetings', label: 'Add Meeting', pages: ['meetings'] },
+        { id: 'home', label: 'Home & Meeting Form', pages: ['home', 'meetings'] },
         { id: 'attendance', label: 'Attendance & Leave', pages: ['attendance', 'leave'], subs: [['attendance', 'My Attendance'], ['leave', 'Leave & Vacation']] },
         { id: 'sales', label: 'Sales & Visits', pages: ['sales', 'visits'], subs: [['sales', 'My Sales Performance'], ['visits', 'My Visit Reports']] },
-        { id: 'products', label: 'Tools & Chat', badge: openTasks || '', pages: ['products', 'chat', 'tasks'], subs: [['products', 'Products & TDS'], ['chat', 'My Chat'], ['tasks', 'My Tasks']] }
+        { id: 'products', label: 'Products, Chat & Tasks', badge: openTasks || '', pages: ['products', 'chat', 'tasks'], subs: [['products', 'Products & TDS'], ['chat', 'My Chat'], ['tasks', 'My Tasks']] }
       ];
     }
 
@@ -78,7 +77,7 @@
     const u = CTX.user;
     switch (CTX.page) {
       case 'home': return S.renderSalesHome(CTX);
-      case 'meetings': return S.renderAddMeeting(CTX);
+      case 'meetings': return S.renderSalesHome(CTX);
       case 'attendance': return u.role === 'salesperson' ? S.renderSalesAttendance(CTX) : M.renderAttendanceAnalytics(CTX);
       case 'leave': return S.renderLeaveView(CTX);
       case 'accounts': return A.renderAccountsPortal(CTX);
@@ -134,15 +133,17 @@
 
     root.innerHTML = `
       <div class="app-shell">
-        <!-- Ultra-Simple Single Top Navigation Bar (Zero Sidebar Clutter!) -->
-        <header class="topbar">
-          <div class="topbar-brand">
-            <button type="button" class="topbar-btn mobile-menu-btn" onclick="IKAN_APP.toggleMenu()" aria-label="Toggle Menu">☰</button>
-            <div class="logo-box" style="padding:4px 8px">${S.logoHtml(22)}</div>
-            <span class="topbar-title hide-mobile">${D.esc(portalTitle)}</span>
+        <!-- Clean 6-Item Dark Navy Sidebar (Matching User's Preferred Compact Layout) -->
+        <aside class="sidebar ${CTX.mobileMenu ? 'open' : ''}">
+          <div class="sidebar-head">
+            <div class="logo-box" style="padding:5px 9px">${S.logoHtml(22)}</div>
+            <div style="min-width:0">
+              <strong style="display:block;color:#fff;font-size:14px">${D.esc(portalTitle)}</strong>
+              <small style="color:#86a6c7;font-size:11px">IKAN Workspace</small>
+            </div>
           </div>
 
-          <nav class="topbar-nav" aria-label="Workspace navigation">
+          <nav class="sidebar-nav" aria-label="Workspace navigation">
             ${groups.map(g => `
               <button type="button" class="nav-item ${activeGroup.id === g.id ? 'active' : ''}" onclick="IKAN_APP.nav('${g.id}')">
                 <span>${D.esc(g.label)}</span>
@@ -151,22 +152,27 @@
             `).join('')}
           </nav>
 
+          <div class="sidebar-profile">
+            ${CTX.user.role === 'salesperson' ? S.avatarHtml(CTX.user.id, 'avatar-sm') : `<span class="avatar-initials" style="width:34px;height:34px;font-size:12px">${D.esc((CTX.user.name || 'IK').slice(0, 2).toUpperCase())}</span>`}
+            <div style="min-width:0">
+              <strong style="display:block;font-size:13px">${D.esc(CTX.user.name)}</strong>
+              <small style="display:block;overflow:hidden;text-overflow:ellipsis">${D.esc(CTX.user.title || CTX.user.department || 'Authorized User')}</small>
+            </div>
+          </div>
+        </aside>
+
+        <header class="topbar">
+          <div class="topbar-brand">
+            <button type="button" class="topbar-btn mobile-menu-btn" onclick="IKAN_APP.toggleMenu()" aria-label="Toggle Menu">☰</button>
+            <span class="topbar-title">${D.esc(pageTitle)}</span>
+          </div>
+
           <div class="topbar-meta">
             <span class="topbar-pill hide-mobile">${st.settings.appsScriptUrl ? (st.syncPending ? 'Offline' : 'Cloud Synced') : 'Local'}</span>
             <button type="button" class="topbar-btn" onclick="IKAN_APP.openNotifications()">Alerts (${alerts.length})</button>
             <button type="button" class="topbar-btn" onclick="IKAN_APP.logout()">Sign Out</button>
           </div>
         </header>
-
-        <!-- Clean Mobile Menu Drawer -->
-        <div class="mobile-drawer ${CTX.mobileMenu ? 'open' : ''}">
-          ${groups.map(g => `
-            <button type="button" class="nav-item ${activeGroup.id === g.id ? 'active' : ''}" onclick="IKAN_APP.nav('${g.id}')">
-              <span>${D.esc(g.label)}</span>
-              ${g.badge ? `<span class="nav-badge">${g.badge}</span>` : ''}
-            </button>
-          `).join('')}
-        </div>
 
         <main class="main-area" onclick="if(window.innerWidth<=960 && IKAN_APP.isMenuOpen()) IKAN_APP.toggleMenu(false)">
           <div class="page-header between">

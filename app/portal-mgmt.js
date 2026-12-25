@@ -60,57 +60,85 @@
     const gMetric = ctx.dashGraphMetric || 'sales';
     const maxSales = Math.max(1, ...empSnapshots.map(x => Number(x.sales.totalTarget || x.sales.totalActual || 1)));
     const maxVisits = Math.max(1, ...empSnapshots.map(x => st.visits.filter(v => v.salespersonId === x.emp.id).length));
+    const frontDate = ctx.dashDate || D.todayIso();
+    const frontRoute = getDayRouteData(focusId, frontDate);
+    const frontMapPins = frontRoute.trail.length
+      ? frontRoute.trail.map((pt, idx) => ({ lat: pt.lat, lng: pt.lng, label: `${pt.time ? pt.time + ' · ' : ''}${pt.label}`, color: pt.kind === 'visit' ? '#2563eb' : (idx === frontRoute.trail.length - 1 ? '#ca1933' : '#0f766e') }))
+      : mapPins;
+    const pendLeaveList = st.leaveRequests.filter(r => r.status === 'Pending');
+    const canApproveLeave = ctx.user.role === 'admin' || Boolean(ctx.user.canApproveLeave);
 
     return `
-      <!-- Top Clickable Salesperson Switcher Pills (Executive Control Room Style) -->
-      <div class="rep-pills mb-16">
-        ${empSnapshots.map(({ emp, status, sales }) => `
-          <button type="button" class="rep-pill ${emp.id === focusId ? 'active' : ''}" onclick="IKAN_APP.setFilter('dashRep','${emp.id}')">
-            <div class="row" style="gap:10px;min-width:0">
-              ${S.avatarHtml(emp.id, 'avatar')}
-              <div style="min-width:0">
-                <strong style="display:block;font-size:15px;color:var(--navy-900)">${D.esc(emp.name)}</strong>
-                <small style="display:block;overflow:hidden;text-overflow:ellipsis">${D.esc(status.label)} · ${D.esc(status.detail)}</small>
-              </div>
-            </div>
-            <span class="badge ${sales.achievement !== null && sales.achievement >= 75 ? 'badge-green' : 'badge-blue'}">${sales.achievement !== null ? sales.achievement.toFixed(1) + '%' : '—'}</span>
-          </button>
-        `).join('')}
-      </div>
-
-      <!-- Focused Salesperson KPI Strip + Team Summary -->
+      <!-- Row 1: Compact 4-KPI Executive Strip (Zero Duplication!) -->
       <div class="grid-4 mb-16">
         <div class="kpi-card">
-          <span class="kpi-label">${D.esc(focusSnap.emp.name)} · ${yr} Sales</span>
-          <span class="kpi-val" style="font-size:21px;color:var(--navy-900)">${focusSnap.sales.totalActual !== null ? D.fmtAed(focusSnap.sales.totalActual) : 'Not Entered'}</span>
-          <span class="kpi-sub">${focusSnap.sales.achievement !== null ? focusSnap.sales.achievement.toFixed(1) + '% of target' : 'Awaiting upload'} · Team: ${teamAch}</span>
-        </div>
-        <div class="kpi-card">
           <span class="kpi-label">Team Duty Status</span>
-          <span class="kpi-val" style="color:var(--green-700)">${inOffice} Off · ${inField} Fld</span>
+          <span class="kpi-val" style="color:var(--green-700)">${inOffice} Office · ${inField} Field</span>
           <span class="kpi-sub">${onDuty} on duty · ${onLeave} leave · ${notIn} not in · ${completed} done</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Visits (Today / Active)</span>
           <span class="kpi-val">${todayVisits.length} / ${st.visits.filter(v => !v.archivedEmployee).length}</span>
-          <span class="kpi-sub">${todayPhysical} physical today · ${pendingLeave} leave · ${pendingTasks} tasks</span>
+          <span class="kpi-sub">${todayPhysical} physical today · ${todayTrips} field trip(s)</span>
         </div>
-        <div class="kpi-card" style="justify-content:space-between">
-          <span class="kpi-label">Quick Actions · ${D.esc(focusSnap.emp.name)}</span>
-          <div class="row" style="gap:6px;margin-top:4px">
-            <button type="button" class="btn-sm" onclick="IKAN_APP.setFilter('liveEmpFilter','${focusSnap.emp.id}');IKAN_APP.nav('live')">GPS Route</button>
-            <button type="button" class="btn-sm" onclick="IKAN_APP.setFilter('chatRep','${focusSnap.emp.id}');IKAN_APP.nav('chat')">1:1 Chat</button>
-            <button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEmployeeProfile('${focusSnap.emp.id}')">Profile</button>
-          </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Pending Leave &amp; Tasks</span>
+          <span class="kpi-val" style="color:${pendingLeave + pendingTasks > 0 ? 'var(--red-600)' : 'var(--navy-900)'}">${pendingLeave} / ${pendingTasks}</span>
+          <span class="kpi-sub">${pendingLeave} leave awaiting · ${pendingTasks} open task(s)</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Team Sales (${yr})</span>
+          <span class="kpi-val" style="color:var(--blue-500)">${teamAch}</span>
+          <span class="kpi-sub">${st.latestSalesUpdateDate ? 'Updated ' + D.fmtDate(st.latestSalesUpdateDate) : 'Awaiting accounts upload'}</span>
         </div>
       </div>
 
-      <!-- Horizontal Team Comparison Graph (Zero-Baseline Bars) -->
+      <!-- Row 2: Single Unified Row of Sales Team Live Cards (Zero Duplicate Pills!) -->
+      <div class="between mb-12">
+        <div><h2>Sales Team Live Cards</h2><small>Click any card to focus their map &amp; sales, or open their full profile / 1:1 chat</small></div>
+        <div class="row">
+          ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.nav('settings')">Admin Settings</button>` : ''}
+          <button type="button" class="btn-sm" onclick="IKAN_APP.nav('products')">Products &amp; TDS</button>
+          <button type="button" class="btn-sm btn-primary" onclick="IKAN_APP.nav('tv')">Office TV</button>
+        </div>
+      </div>
+      <div class="grid-3 mb-16">
+        ${empSnapshots.map(({ emp, status, att, sum, mToday, sales }) => `
+          <button type="button" class="emp-card" style="${emp.id === focusId ? 'border-color:var(--red-600);box-shadow:0 6px 18px rgba(202,25,51,0.12)' : ''}" onclick="IKAN_MGMT.openEmployeeProfile('${emp.id}')">
+            <div class="between mb-12">
+              <div class="row">
+                ${S.avatarHtml(emp.id, 'avatar')}
+                <div>
+                  <strong style="font-size:15.5px;display:block;color:var(--navy-900)">${D.esc(emp.name)}</strong>
+                  <small>${D.esc(emp.email)}</small>
+                </div>
+              </div>
+              <span class="badge ${status.badge}"><span class="dot ${status.dot}"></span>${D.esc(status.label)}</span>
+            </div>
+            <div class="grid-2" style="gap:8px 12px;margin-bottom:10px;font-size:12.5px">
+              <div><small style="display:block">Check-In</small><strong>${att ? att.startTime : '—'}</strong></div>
+              <div><small style="display:block">Attendance</small><strong>${D.fmtDuration(sum.credited)}</strong></div>
+              <div><small style="display:block">Office / Field</small><strong>${D.fmtDuration(sum.office)} / ${D.fmtDuration(sum.outside)}</strong></div>
+              <div><small style="display:block">Trips / Meetings</small><strong>${sum.fieldTrips} / ${mToday}</strong></div>
+            </div>
+            <div class="between" style="border-top:1px solid #edf2f7;padding-top:9px;font-size:12px">
+              <span>${yr} Sales: <strong>${sales.achievement !== null ? sales.achievement.toFixed(1) + '%' : '—'}</strong></span>
+              <div class="row" style="gap:5px">
+                <span class="badge badge-blue" onclick="event.stopPropagation();IKAN_APP.setFilter('dashRep','${emp.id}')">Map</span>
+                <span class="badge badge-slate" onclick="event.stopPropagation();IKAN_APP.setFilter('chatRep','${emp.id}');IKAN_APP.nav('chat')">Chat</span>
+                ${ctx.user.role === 'admin' ? `<span class="badge badge-green" onclick="event.stopPropagation();IKAN_MGMT.openEditEmployeeModal('${emp.id}')">Edit</span>` : ''}
+              </div>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+
+      <!-- Row 3: Horizontal Team Sales Performance Comparison Graph -->
       <div class="card mb-16">
         <div class="between mb-12">
           <div>
             <h2>Sales Performance Comparison (${yr})</h2>
-            <small>Live from centralized Accounts Excel database · ${st.latestSalesUpdateDate ? 'Updated ' + D.fmtDate(st.latestSalesUpdateDate) : 'Awaiting upload'}</small>
+            <small>Live from centralized Accounts Excel database · click any metric to switch</small>
           </div>
           <div class="seg-tabs">
             <button type="button" class="${gMetric === 'sales' ? 'active' : ''}" onclick="IKAN_APP.setFilter('dashGraphMetric','sales')">Sales (AED)</button>
@@ -140,56 +168,33 @@
         </div>
       </div>
 
-      <!-- Clickable Employee Photo Cards (Section 37) -->
-      <div class="between mb-12">
-        <div><h2>Sales Team Live Cards</h2><small>Click any employee card to open their full management profile &amp; unified activity timeline</small></div>
-        <div class="row">
-          ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.nav('settings')">Edit Team &amp; Settings</button>` : ''}
-          <button type="button" class="btn-sm" onclick="IKAN_APP.nav('products')">Products &amp; TDS</button>
-          <button type="button" class="btn-sm btn-primary" onclick="IKAN_APP.nav('tv')">Office TV Display</button>
-        </div>
-      </div>
-      <div class="grid-3 mb-16">
-        ${empSnapshots.map(({ emp, status, att, sum, mToday, sales }) => `
-          <button type="button" class="emp-card" onclick="IKAN_MGMT.openEmployeeProfile('${emp.id}')">
-            <div class="between mb-12">
-              <div class="row">
-                ${S.avatarHtml(emp.id, 'avatar')}
-                <div>
-                  <strong style="font-size:15.5px;display:block;color:var(--navy-900)">${D.esc(emp.name)}</strong>
-                  <small>${D.esc(emp.email)}</small>
-                </div>
-              </div>
-              <span class="badge ${status.badge}"><span class="dot ${status.dot}"></span>${D.esc(status.label)}</span>
-            </div>
-            <div class="grid-2" style="gap:8px 12px;margin-bottom:10px;font-size:12.5px">
-              <div><small style="display:block">Check-In</small><strong>${att ? att.startTime : '—'}</strong></div>
-              <div><small style="display:block">Attendance</small><strong>${D.fmtDuration(sum.credited)}</strong></div>
-              <div><small style="display:block">Office / Field</small><strong>${D.fmtDuration(sum.office)} / ${D.fmtDuration(sum.outside)}</strong></div>
-              <div><small style="display:block">Trips / Meetings</small><strong>${sum.fieldTrips} / ${mToday}</strong></div>
-            </div>
-            <div class="between" style="border-top:1px solid #edf2f7;padding-top:9px;font-size:12px">
-              <span>${yr} Sales: <strong>${sales.achievement !== null ? sales.achievement.toFixed(1) + '%' : 'Not Entered'}</strong></span>
-              <div class="row" style="gap:5px">
-                <span class="badge badge-slate" onclick="event.stopPropagation();IKAN_APP.setFilter('chatRep','${emp.id}');IKAN_APP.nav('chat')">Chat</span>
-                ${ctx.user.role === 'admin' ? `<span class="badge badge-blue" onclick="event.stopPropagation();IKAN_MGMT.openEditEmployeeModal('${emp.id}')">Edit</span>` : ''}
-              </div>
-            </div>
-          </button>
-        `).join('')}
-      </div>
-
-      <!-- Real Street Map + Recent Visits -->
+      <!-- Row 4: Everything on the Front Side — Full-Day Travel Map + Recent Visits & Pending Approvals -->
       <div class="grid-asymmetric">
         <div class="card">
           <div class="between mb-12">
-            <div><h2>Authorized Live Tracking Map</h2><small>IKAN Office (${st.settings.geofenceRadiusM}m geofence) &amp; recorded customer GPS locations</small></div>
-            <button type="button" class="btn-sm" onclick="IKAN_APP.nav('live')">Full Live Tracking →</button>
+            <div>
+              <h2>${D.esc(focusSnap.emp.name)}’s Full-Day Travel Map (${D.fmtDate(frontDate)})</h2>
+              <small>${frontRoute.distanceKm} km travelled · ${frontRoute.trail.length} saved route point(s) · 100m IKAN geofence</small>
+            </div>
+            <div class="row" style="gap:6px">
+              <input type="date" value="${D.esc(frontDate)}" style="padding:5px 9px;font-size:12px" onchange="IKAN_APP.setFilter('dashDate', this.value)">
+              <button type="button" class="btn-sm" onclick="IKAN_APP.setFilter('liveEmpFilter','${focusId}');IKAN_APP.setFilter('liveDate','${frontDate}');IKAN_APP.nav('live')">Full Route Log →</button>
+            </div>
           </div>
-          ${renderStreetMapSlot('overview-map', mapPins, 290)}
+          ${renderStreetMapSlot('overview-map', frontMapPins, 330, frontRoute.trail.length > 0)}
         </div>
 
         <div class="card stack" style="align-content:start">
+          ${pendLeaveList.length ? `
+            <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:11px;padding:11px 13px">
+              <div class="between mb-12" style="margin-bottom:6px"><strong style="color:var(--amber-700)">Pending Leave Approval (${pendLeaveList.length})</strong><button type="button" class="btn-sm" onclick="IKAN_APP.nav('leave')">All Leave</button></div>
+              ${pendLeaveList.slice(0, 2).map(r => {
+                const sp = D.getAllEmployees().find(e => e.id === r.salespersonId);
+                return `<div class="between" style="font-size:12.5px;padding:4px 0"><span><strong>${D.esc(sp ? sp.name : r.salespersonId)}</strong> · ${D.esc(r.type)} (${r.days}d)</span>${canApproveLeave ? `<div class="row" style="gap:4px"><button type="button" class="btn-sm btn-green" onclick="IKAN_SALES.decideLeave('${r.id}','Approved')">Approve</button><button type="button" class="btn-sm btn-red" onclick="IKAN_SALES.decideLeave('${r.id}','Rejected')">Reject</button></div>` : ''}</div>`;
+              }).join('')}
+            </div>
+          ` : ''}
+
           <div class="between">
             <h2>Recent Submitted Visits</h2>
             <button type="button" class="btn-sm" onclick="IKAN_APP.nav('visits')">All ${st.visits.filter(v => !v.archivedEmployee).length} Visits →</button>

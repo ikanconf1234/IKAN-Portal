@@ -365,7 +365,7 @@
         <div class="row">
           ${status.code === 'leave' ? `<span class="badge badge-amber">Approved Leave Today</span>` : `
             ${!att ? `<button type="button" class="btn-green btn-lg" onclick="IKAN_SALES.startWork()">START WORK</button>` : ''}
-            <button type="button" class="btn-primary btn-lg" style="border-color:rgba(255,255,255,0.28)" onclick="IKAN_APP.nav('meetings')">ADD MEETING</button>
+            <button type="button" class="btn-primary btn-lg" style="border-color:rgba(255,255,255,0.28)" onclick="document.getElementById('front-meeting-form')&&document.getElementById('front-meeting-form').scrollIntoView({behavior:'smooth'})">ADD MEETING</button>
             ${att && !att.endTime ? `<button type="button" class="btn-red btn-lg" onclick="IKAN_SALES.endWork()">END WORK</button>` : ''}
           `}
         </div>
@@ -380,7 +380,7 @@
         </div>
       ` : ''}
 
-      <!-- Section 07 Summary Cards (Clean, zero unnecessary zero-value deductions) -->
+      <!-- Section 07 Summary Cards (Clean, zero duplicate widgets) -->
       <div class="grid-4 mb-16">
         <div class="kpi-card">
           <span class="kpi-label">Check-In Time</span>
@@ -404,46 +404,29 @@
         </div>
       </div>
 
-      <!-- Today's Activity & Submitted Meetings -->
-      <div class="grid-asymmetric">
-        <div class="card">
-          <div class="between mb-12">
-            <div><h2>Today’s Activity Timeline</h2><small>Automatic office departures, returns &amp; submitted meetings</small></div>
-            <button type="button" class="btn-sm" onclick="IKAN_APP.nav('attendance')">Full Attendance →</button>
-          </div>
-          ${att && (att.events || []).length ? `
-            <div class="timeline">
-              ${att.events.map(ev => `
-                <div class="timeline-row">
-                  <span class="timeline-time">${D.esc(ev.time)}</span>
-                  <span class="dot ${ev.mode === 'AUTO' ? 'dot-green' : 'dot-blue'}"></span>
-                  <div><strong>${D.esc(ev.label)}</strong>${ev.durationMins ? ` <span class="badge badge-slate">${ev.durationMins}m</span>` : ''}</div>
-                  <span class="badge ${ev.mode === 'AUTO' ? 'badge-green' : 'badge-blue'}">${D.esc(ev.mode)}</span>
-                </div>
-              `).join('')}
-            </div>
-          ` : `<p class="muted" style="padding:18px 0">Tap <strong>START WORK</strong> when beginning your shift. Office exits, field trips, and returns track automatically.</p>`}
-        </div>
+      <!-- Front-Side All-In-One Meeting Form + Today's Timeline (Zero extra clicks, zero duplicate buttons!) -->
+      <div id="front-meeting-form" class="mb-16">
+        ${renderAddMeeting(ctx)}
+      </div>
 
-        <div class="card stack" style="align-content:start">
-          <div class="between">
-            <h2>Today’s Meetings (${todayVisits.length})</h2>
-            <button type="button" class="btn-sm btn-primary" onclick="IKAN_APP.nav('meetings')">+ Add Meeting</button>
-          </div>
-          ${pendingDrafts.length ? `
-            <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:10px 12px" class="between">
-              <small style="color:var(--amber-700)"><strong>${pendingDrafts.length} Draft(s)</strong> waiting to submit</small>
-              <button type="button" class="btn-sm" onclick="IKAN_SALES.loadPendingDraft('${D.esc(pendingDrafts[0].id)}')">Resume</button>
-            </div>
-          ` : ''}
-          ${todayVisits.length ? todayVisits.map((v, i) => `
-            <div class="draft-card" onclick="IKAN_MGMT.viewVisitDetail('${D.esc(v.recordId)}')">
-              <div class="between"><strong>Meeting ${String(todayVisits.length - i).padStart(2, '0')}</strong><span class="badge badge-green">${D.esc(v.channel)}</span></div>
-              <div style="font-weight:600;margin-top:2px">${D.esc(v.companyName)}</div>
-              <small>${D.esc(v.meetingType)} · ${D.esc(v.personName || '—')}</small>
-            </div>
-          `).join('') : `<p class="muted">No meetings submitted yet today.</p>`}
+      <!-- Today's Automatic Activity Timeline -->
+      <div class="card">
+        <div class="between mb-12">
+          <div><h2>Today’s Automatic Activity Timeline</h2><small>Start Work, automatic office departures/returns, travel checkpoints &amp; submitted meetings</small></div>
+          <button type="button" class="btn-sm" onclick="IKAN_APP.nav('attendance')">Full Attendance History →</button>
         </div>
+        ${att && (att.events || []).length ? `
+          <div class="timeline">
+            ${att.events.map(ev => `
+              <div class="timeline-row">
+                <span class="timeline-time">${D.esc(ev.time)}</span>
+                <span class="dot ${ev.mode === 'AUTO' ? 'dot-green' : 'dot-blue'}"></span>
+                <div><strong>${D.esc(ev.label)}</strong>${ev.durationMins ? ` <span class="badge badge-slate">${ev.durationMins}m</span>` : ''}</div>
+                <span class="badge ${ev.mode === 'AUTO' ? 'badge-green' : 'badge-blue'}">${D.esc(ev.mode)}</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : `<p class="muted" style="padding:10px 0">Tap <strong>START WORK</strong> when beginning your shift. Office exits, travel routes, field trips, and returns save automatically.</p>`}
       </div>
     `;
   }
