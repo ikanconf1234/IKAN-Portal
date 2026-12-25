@@ -23,7 +23,7 @@
 
   function avatarHtml(empId, sizeCls) {
     const emp = D.getAllEmployees().find(e => e.id === empId);
-    const src = D.ASSETS && D.ASSETS['photo_' + empId];
+    const src = (emp && emp.customPhoto) || (D.ASSETS && D.ASSETS['photo_' + empId]);
     if (src) return `<img class="avatar ${sizeCls || ''}" src="${src}" alt="${D.esc(emp ? emp.name : empId)}">`;
     const init = emp ? emp.name.slice(0, 2).toUpperCase() : 'IK';
     return `<span class="avatar-initials ${sizeCls || ''}">${init}</span>`;
