@@ -83,7 +83,7 @@
     officeLat: 25.1080264,
     officeLng: 55.2265437,
     officeMapsUrl: 'https://maps.app.goo.gl/sozUuRMbMfYdmkyz6',
-    geofenceRadiusM: 100,
+    geofenceRadiusM: 50,
     gpsAccuracyThresholdM: 120,
     dwellConfirmCount: 2,
     shiftStart: '07:00',

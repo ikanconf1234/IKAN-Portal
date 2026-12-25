@@ -203,7 +203,7 @@
           <div class="between mb-12">
             <div>
               <h2>${D.esc(focusSnap.emp.name)}’s Full-Day Travel Map (${D.fmtDate(frontDate)})</h2>
-              <small>${frontRoute.distanceKm} km travelled · ${frontRoute.trail.length} saved route point(s) · 100m IKAN geofence</small>
+              <small>${frontRoute.distanceKm} km travelled · ${frontRoute.trail.length} saved route point(s) · ${Number(st.settings.geofenceRadiusM || 50)}m IKAN geofence</small>
             </div>
             <div class="row" style="gap:6px">
               <input type="date" value="${D.esc(frontDate)}" style="padding:5px 9px;font-size:12px" onchange="IKAN_APP.setFilter('dashDate', this.value)">
@@ -821,7 +821,7 @@
       <div class="grid-asymmetric mb-16">
         <div class="card">
           <div class="between mb-12">
-            <div><h3>${D.esc(emp.name)}’s Travel Path — ${D.fmtDate(selDate)}</h3><small>Green circle: IKAN 100m Office · Dashed line: Full day travel route · Blue pins: Customer visits · Red pin: Last point</small></div>
+            <div><h3>${D.esc(emp.name)}’s Travel Path — ${D.fmtDate(selDate)}</h3><small>Green circle: IKAN ${Number(st.settings.geofenceRadiusM || 50)}m Office · Blue line: Real road route · Numbered pins: Stops · ▶ Play Route below</small></div>
             <a class="btn-sm" target="_blank" rel="noreferrer" href="${D.esc(st.settings.officeMapsUrl)}">Google Maps ↗</a>
           </div>
           ${renderStreetMapSlot('live-track-map', mapPins, 380, true)}
@@ -983,7 +983,7 @@
                   <td><span class="badge badge-green">${tr.visitsCount}</span></td>
                   ${ctx.user.role === 'admin' ? `<td><button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditFieldTripModal('${D.esc(tr.attId)}',${tr.tripIdx})">Edit</button></td>` : ''}
                 </tr>
-              `).join('') || `<tr><td colspan="${ctx.user.role === 'admin' ? 9 : 8}" class="muted">No field trips recorded yet. Trips open automatically when an employee leaves the 100m IKAN office geofence.</td></tr>`}
+              `).join('') || `<tr><td colspan="${ctx.user.role === 'admin' ? 9 : 8}" class="muted">No field trips recorded yet. Trips open automatically when an employee leaves the ${Number(st.settings.geofenceRadiusM || 50)}m IKAN office geofence.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -2484,44 +2484,209 @@
   }
 
   // =========================================================
-  // REAL INTERACTIVE LEAFLET / OPENSTREETMAP ENGINE (With Offline SVG Fallback)
+  // REAL INTERACTIVE LEAFLET / OPENSTREETMAP + REAL ROAD ROUTING + ROUTE PLAYBACK ENGINE
   // =========================================================
   let PENDING_MAPS = [];
+  const PLAYBACK_CTRL = {};
+
+  function stopAllPlaybacks() {
+    Object.keys(PLAYBACK_CTRL).forEach(k => {
+      if (PLAYBACK_CTRL[k] && PLAYBACK_CTRL[k].timer) clearInterval(PLAYBACK_CTRL[k].timer);
+      delete PLAYBACK_CTRL[k];
+    });
+  }
+
   function renderStreetMapSlot(domId, pins, height, fullTrail) {
     if (!global.L) return S.renderGeoMap(pins, { height: height || 320 });
-    PENDING_MAPS.push({ domId, pins: pins || [], height: height || 320, fullTrail: Boolean(fullTrail) });
-    return `<div id="${domId}" class="leaflet-host" style="height:${height || 320}px"></div>`;
+    const st = D.getState();
+    const oLat = Number(st.settings.officeLat || 25.1080264);
+    const oLng = Number(st.settings.officeLng || 55.2265437);
+    const validPins = (pins || []).filter(p => p.lat && p.lng && !isNaN(Number(p.lat)) && !isNaN(Number(p.lng)));
+    const gmapsStops = [[oLat, oLng], ...validPins.slice(0, 9).map(p => [Number(p.lat), Number(p.lng)])];
+    const gmapsDirUrl = gmapsStops.length > 1
+      ? 'https://www.google.com/maps/dir/' + gmapsStops.map(([la, ln]) => `${la.toFixed(6)},${ln.toFixed(6)}`).join('/')
+      : st.settings.officeMapsUrl;
+
+    PENDING_MAPS.push({ domId, pins: validPins, height: height || 320, fullTrail: Boolean(fullTrail) });
+    return `
+      <div>
+        <div id="${domId}" class="leaflet-host" style="height:${height || 320}px"></div>
+        ${fullTrail ? `
+          <div class="between" style="margin-top:10px;padding:10px 12px;background:#f4f8fc;border:1px solid var(--border);border-radius:11px;gap:10px">
+            <div class="row" style="gap:7px">
+              <button type="button" id="${domId}-playbtn" class="btn-sm btn-red" onclick="IKAN_MGMT.toggleRoutePlayback('${domId}')" ${validPins.length ? '' : 'disabled'}>▶ Play Route</button>
+              <button type="button" id="${domId}-spdbtn" class="btn-sm" onclick="IKAN_MGMT.cyclePlaybackSpeed('${domId}')" ${validPins.length ? '' : 'disabled'}>1×</button>
+              <button type="button" class="btn-sm" onclick="IKAN_MGMT.resetRoutePlayback('${domId}')" ${validPins.length ? '' : 'disabled'}>↺</button>
+            </div>
+            <input type="range" id="${domId}-slider" min="0" max="100" value="0" style="flex:1;min-width:120px;padding:0;border:0;background:transparent" oninput="IKAN_MGMT.scrubRoutePlayback('${domId}', this.value)" ${validPins.length ? '' : 'disabled'}>
+            <div class="row" style="gap:8px">
+              <small id="${domId}-info" style="font-weight:700;color:var(--navy-800)">${validPins.length ? 'Ready to replay route' : 'No points on this date'}</small>
+              <a class="btn-sm" target="_blank" rel="noreferrer" href="${D.esc(gmapsDirUrl)}">Google Maps Route ↗</a>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function makeNumberedIcon(text, bg) {
+    return global.L.divIcon({
+      className: '',
+      html: `<div style="width:26px;height:26px;border-radius:50%;background:${bg};color:#fff;font-weight:800;font-size:11px;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,0.32)">${text}</div>`,
+      iconSize: [26, 26],
+      iconAnchor: [13, 13]
+    });
   }
 
   function mountLeafletMaps() {
+    stopAllPlaybacks();
     if (!global.L || !PENDING_MAPS.length) { PENDING_MAPS = []; return; }
     const st = D.getState();
     const oLat = Number(st.settings.officeLat || 25.1080264);
     const oLng = Number(st.settings.officeLng || 55.2265437);
-    const radM = Number(st.settings.geofenceRadiusM || 100);
+    const radM = Number(st.settings.geofenceRadiusM || 50);
     const batch = PENDING_MAPS.slice();
     PENDING_MAPS = [];
+
     batch.forEach(({ domId, pins, fullTrail }) => {
       const el = document.getElementById(domId);
       if (!el) return;
       try {
-        const map = global.L.map(el, { scrollWheelZoom: false }).setView([oLat, oLng], 12);
-        global.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+        const osm = global.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
+        const esriSat = global.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '© Esri Satellite' });
+        const map = global.L.map(el, { scrollWheelZoom: false, layers: [osm] }).setView([oLat, oLng], 12);
+        global.L.control.layers({ 'Street Map': osm, 'Satellite': esriSat }, null, { position: 'topright' }).addTo(map);
+
+        // IKAN Office Geofence Circle & Start Marker
         global.L.circle([oLat, oLng], { radius: radM, color: '#16a34a', fillColor: '#16a34a', fillOpacity: 0.16, weight: 2 }).addTo(map);
-        global.L.circleMarker([oLat, oLng], { radius: 8, color: '#fff', weight: 2, fillColor: '#16a34a', fillOpacity: 1 }).bindPopup('<strong>IKAN Office</strong> (' + radM + 'm geofence)').addTo(map);
-        const latLngs = [[oLat, oLng]];
+        global.L.marker([oLat, oLng], { icon: makeNumberedIcon('S', '#16a34a') })
+          .bindPopup('<strong>IKAN Office (Start)</strong><br>Geofence: ' + radM + 'm').addTo(map);
+
+        const waypoints = [[oLat, oLng]];
         const limit = fullTrail ? 250 : 14;
-        pins.filter(p => p.lat && p.lng && !isNaN(Number(p.lat))).slice(0, limit).forEach(p => {
+        const cleanPins = pins.slice(0, limit);
+        cleanPins.forEach((p, idx) => {
           const ll = [Number(p.lat), Number(p.lng)];
-          latLngs.push(ll);
-          global.L.circleMarker(ll, { radius: fullTrail ? 6 : 7, color: '#fff', weight: 2, fillColor: p.color || '#2563eb', fillOpacity: 1 }).bindPopup('<strong>' + D.esc(p.label || 'Point') + '</strong>').addTo(map);
+          // Deduplicate consecutive identical coordinates for cleaner routing
+          const prev = waypoints[waypoints.length - 1];
+          if (D.distanceMetres(prev[0], prev[1], ll[0], ll[1]) > 15) waypoints.push(ll);
+          const isLast = idx === cleanPins.length - 1;
+          const badgeTxt = isLast && fullTrail ? 'E' : String(idx + 1);
+          const bg = isLast && fullTrail ? '#ca1933' : (p.color || '#2563eb');
+          global.L.marker(ll, { icon: makeNumberedIcon(badgeTxt, bg) })
+            .bindPopup(`<strong>${D.esc(p.label || 'Stop ' + (idx + 1))}</strong><br><small>${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}</small><br><a target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${ll[0]},${ll[1]}">Open in Google Maps ↗</a>`)
+            .addTo(map);
         });
-        if (latLngs.length > 1) {
-          global.L.polyline(fullTrail ? latLngs : latLngs.slice(0, 7), { color: '#2563eb', weight: 3.5, dashArray: fullTrail ? '' : '6 6', opacity: 0.85 }).addTo(map);
-          map.fitBounds(latLngs, { padding: [26, 26], maxZoom: 14 });
+
+        if (waypoints.length > 1) {
+          // Draw initial fallback line immediately while OSRM road geometry loads
+          let routeCasing = global.L.polyline(waypoints, { color: '#0b1f34', weight: 6, opacity: 0.22 }).addTo(map);
+          let routeLine = global.L.polyline(waypoints, { color: '#2563eb', weight: 3.5, dashArray: '7 6', opacity: 0.85 }).addTo(map);
+          map.fitBounds(waypoints, { padding: [32, 32], maxZoom: 15 });
+
+          // Setup Playback Controller (starts with raw waypoints, upgrades automatically to real road coords!)
+          const ctrl = {
+            map, path: waypoints, index: 0, speed: 1, timer: null,
+            marker: null, trailLine: null, totalKm: 0, driveMin: 0
+          };
+          if (fullTrail) PLAYBACK_CTRL[domId] = ctrl;
+
+          // Fetch REAL Road-Snapped Driving Route from OSRM (follows Sheikh Zayed Rd / Al Khail Rd / Dubai streets!)
+          const sampleWps = waypoints.length <= 22 ? waypoints : [
+            waypoints[0],
+            ...Array.from({ length: 18 }, (_, i) => waypoints[Math.floor(((i + 1) / 19) * (waypoints.length - 1))]),
+            waypoints[waypoints.length - 1]
+          ];
+          const coordStr = sampleWps.map(([la, ln]) => `${ln.toFixed(6)},${la.toFixed(6)}`).join(';');
+          fetch(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`)
+            .then(r => r.json())
+            .then(data => {
+              if (!data || data.code !== 'Ok' || !data.routes || !data.routes[0]) return;
+              const r0 = data.routes[0];
+              const roadCoords = r0.geometry.coordinates.map(([ln, la]) => [la, ln]);
+              if (roadCoords.length > 1) {
+                map.removeLayer(routeCasing);
+                map.removeLayer(routeLine);
+                routeCasing = global.L.polyline(roadCoords, { color: '#0b1f34', weight: 7, opacity: 0.26 }).addTo(map);
+                routeLine = global.L.polyline(roadCoords, { color: '#2563eb', weight: 4.2, opacity: 0.92 }).addTo(map);
+                map.fitBounds(routeLine.getBounds(), { padding: [30, 30], maxZoom: 15 });
+                ctrl.path = roadCoords;
+                ctrl.totalKm = Number((r0.distance / 1000).toFixed(1));
+                ctrl.driveMin = Math.max(1, Math.round(r0.duration / 60));
+                const infoEl = document.getElementById(domId + '-info');
+                if (infoEl) infoEl.textContent = `Road route: ${ctrl.totalKm} km · ~${ctrl.driveMin} min drive`;
+              }
+            })
+            .catch(() => { /* offline fallback already drawn cleanly */ });
         }
       } catch (e) { console.warn('Map init:', e); }
     });
+  }
+
+  function renderPlaybackFrame(domId) {
+    const ctrl = PLAYBACK_CTRL[domId];
+    if (!ctrl || !ctrl.path || !ctrl.path.length) return;
+    const pt = ctrl.path[Math.min(ctrl.index, ctrl.path.length - 1)];
+    if (!ctrl.marker) {
+      ctrl.marker = global.L.circleMarker(pt, { radius: 9, color: '#fff', weight: 3, fillColor: '#ca1933', fillOpacity: 1 }).addTo(ctrl.map);
+      ctrl.trailLine = global.L.polyline([pt], { color: '#ca1933', weight: 4.5, opacity: 0.95 }).addTo(ctrl.map);
+    } else {
+      ctrl.marker.setLatLng(pt);
+      ctrl.trailLine.setLatLngs(ctrl.path.slice(0, ctrl.index + 1));
+    }
+    const pct = Math.round((ctrl.index / Math.max(1, ctrl.path.length - 1)) * 100);
+    const slider = document.getElementById(domId + '-slider');
+    if (slider) slider.value = pct;
+    const infoEl = document.getElementById(domId + '-info');
+    if (infoEl) infoEl.textContent = `Replaying ${pct}%${ctrl.totalKm ? ` · ${ctrl.totalKm} km` : ''}`;
+  }
+
+  function toggleRoutePlayback(domId) {
+    const ctrl = PLAYBACK_CTRL[domId];
+    if (!ctrl || ctrl.path.length < 2) return;
+    const btn = document.getElementById(domId + '-playbtn');
+    if (ctrl.timer) {
+      clearInterval(ctrl.timer); ctrl.timer = null;
+      if (btn) btn.textContent = '▶ Play Route';
+      return;
+    }
+    if (ctrl.index >= ctrl.path.length - 1) ctrl.index = 0;
+    if (btn) btn.textContent = '⏸ Pause';
+    const stepSize = Math.max(1, Math.round((ctrl.path.length / 80) * ctrl.speed));
+    ctrl.timer = setInterval(() => {
+      ctrl.index = Math.min(ctrl.path.length - 1, ctrl.index + stepSize);
+      renderPlaybackFrame(domId);
+      if (ctrl.index >= ctrl.path.length - 1) {
+        clearInterval(ctrl.timer); ctrl.timer = null;
+        if (btn) btn.textContent = '▶ Replay';
+      }
+    }, 65);
+  }
+
+  function cyclePlaybackSpeed(domId) {
+    const ctrl = PLAYBACK_CTRL[domId];
+    if (!ctrl) return;
+    ctrl.speed = ctrl.speed === 1 ? 2 : (ctrl.speed === 2 ? 4 : 1);
+    const btn = document.getElementById(domId + '-spdbtn');
+    if (btn) btn.textContent = ctrl.speed + '×';
+    if (ctrl.timer) { toggleRoutePlayback(domId); toggleRoutePlayback(domId); }
+  }
+
+  function resetRoutePlayback(domId) {
+    const ctrl = PLAYBACK_CTRL[domId];
+    if (!ctrl) return;
+    if (ctrl.timer) { clearInterval(ctrl.timer); ctrl.timer = null; }
+    ctrl.index = 0;
+    renderPlaybackFrame(domId);
+    const btn = document.getElementById(domId + '-playbtn');
+    if (btn) btn.textContent = '▶ Play Route';
+  }
+
+  function scrubRoutePlayback(domId, pctVal) {
+    const ctrl = PLAYBACK_CTRL[domId];
+    if (!ctrl || !ctrl.path.length) return;
+    ctrl.index = Math.round((Number(pctVal) / 100) * (ctrl.path.length - 1));
+    renderPlaybackFrame(domId);
   }
 
   function exportDayRouteCsv(empId, dateIso) {
@@ -2918,7 +3083,7 @@
     deleteGpsLog, openEditFieldTripModal, saveEditedFieldTrip, deleteFieldTrip,
     openEditReviewModal, saveEditedReview, deleteReview,
     openEditLeaveModal, saveEditedLeave, deleteLeave, openEditTvModal, saveTvSettings,
-    mountLeafletMaps, exportDayRouteCsv, renderProductsLibrary, addProduct, addProductDoc, openEditProductModal, saveEditedProduct, deleteProduct,
+    mountLeafletMaps, toggleRoutePlayback, cyclePlaybackSpeed, resetRoutePlayback, scrubRoutePlayback, exportDayRouteCsv, renderProductsLibrary, addProduct, addProductDoc, openEditProductModal, saveEditedProduct, deleteProduct,
     renderIndividualChats, sendChatMessage, deleteChatMessage, clearChatThread,
     openEditRoutePointModal, saveRoutePoint, deleteRoutePoint, importBackupJson
   };

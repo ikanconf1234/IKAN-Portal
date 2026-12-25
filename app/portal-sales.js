@@ -34,13 +34,13 @@
     return src ? `<img class="logo-img" style="height:${h || 28}px" src="${src}" alt="IKAN">` : `<strong style="font-size:20px;color:#ca1933">IKAN</strong>`;
   }
 
-  // Interactive Geo Map (plots IKAN Office 100m geofence + live pins/routes)
+  // Interactive Geo Map (plots IKAN Office geofence + live pins/routes)
   function renderGeoMap(points, opts) {
     const st = D.getState();
     const o = opts || {};
     const oLat = Number(st.settings.officeLat || 25.1080264);
     const oLng = Number(st.settings.officeLng || 55.2265437);
-    const radM = Number(st.settings.geofenceRadiusM || 100);
+    const radM = Number(st.settings.geofenceRadiusM || 50);
     const valid = (points || []).filter(p => p.lat && p.lng && !isNaN(Number(p.lat)) && !isNaN(Number(p.lng))).slice(0, 14);
     const all = [{ lat: oLat, lng: oLng }, ...valid];
     let minLat = Math.min(...all.map(p => Number(p.lat))), maxLat = Math.max(...all.map(p => Number(p.lat)));
@@ -180,10 +180,10 @@
     if (!isFirst && acc > maxAcc) return;
 
     const lat = Number(coords.latitude).toFixed(6), lng = Number(coords.longitude).toFixed(6);
-    const radius = Number(st.settings.geofenceRadiusM || 100);
+    const radius = Number(st.settings.geofenceRadiusM || 50);
     const dist = D.distanceMetres(Number(lat), Number(lng), Number(st.settings.officeLat), Number(st.settings.officeLng));
     const prevInside = att.insideOffice;
-    const inside = prevInside === true ? dist <= (radius + 25) : dist <= radius;
+    const inside = prevInside === true ? dist <= (radius + 15) : dist <= radius;
     const nowMs = Date.now();
 
     if (!inside && att.lastLat && att.lastLng && acc <= 85) {
@@ -195,12 +195,12 @@
       }
     }
 
-    // Save full-day chronological travel route breadcrumb (every >= 20m move or >= 30s)
+    // Save high-precision full-day chronological travel route breadcrumb (every >= 15m move or >= 20s)
     att.routePoints = att.routePoints || [];
     const lastPt = att.routePoints[att.routePoints.length - 1];
     const movedM = lastPt ? D.distanceMetres(Number(lastPt.lat), Number(lastPt.lng), Number(lat), Number(lng)) : 999;
-    if (isFirst || movedM >= 20 || (nowMs - LAST_GPS_LOG_AT >= 30000)) {
-      if (att.routePoints.length < 480) {
+    if (isFirst || movedM >= 15 || (nowMs - LAST_GPS_LOG_AT >= 20000)) {
+      if (att.routePoints.length < 900) {
         att.routePoints.push({
           t: D.nowTimeHm(),
           lat: Number(lat),
@@ -298,7 +298,7 @@
         };
         if (global.IKAN_APP) global.IKAN_APP.render();
       },
-      { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 }
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
     );
   }
 
