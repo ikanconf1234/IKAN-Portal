@@ -693,14 +693,17 @@
       </div>
 
       <div class="card">
-        <h2 class="mb-12">Leave Requests</h2>
+        <div class="between mb-12">
+          <h2>Leave Requests</h2>
+          ${ctx.user.role === 'admin' ? `<div class="row" style="gap:6px"><button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.openEditLeaveModal('')">+ Add Leave</button><button type="button" class="btn-sm" onclick="IKAN_APP.setFilter('adminTab','leave');IKAN_APP.nav('settings')">Edit HR Balances</button></div>` : ''}
+        </div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Employee</th><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th>${canApprove ? '<th>Action</th>' : ''}</tr></thead>
             <tbody>
               ${reqs.map(r => {
                 const sp = D.getAllEmployees().find(e => e.id === r.salespersonId);
-                return `<tr><td><strong>${D.esc(sp ? sp.name : r.salespersonId)}</strong></td><td>${D.esc(r.type)}</td><td>${D.fmtDate(r.startDate)} – ${D.fmtDate(r.endDate)}</td><td><strong>${r.days}</strong></td><td>${D.esc(r.reason)}</td><td><span class="badge ${r.status === 'Approved' ? 'badge-green' : (r.status === 'Rejected' ? 'badge-red' : 'badge-amber')}">${D.esc(r.status)}</span></td>${canApprove ? `<td>${r.status === 'Pending' ? `<div class="row" style="gap:6px"><button type="button" class="btn-sm btn-green" onclick="IKAN_SALES.decideLeave('${r.id}','Approved')">Approve</button><button type="button" class="btn-sm btn-red" onclick="IKAN_SALES.decideLeave('${r.id}','Rejected')">Reject</button></div>` : '<small class="muted">Done</small>'}</td>` : ''}</tr>`;
+                return `<tr><td><strong>${D.esc(sp ? sp.name : r.salespersonId)}</strong></td><td>${D.esc(r.type)}</td><td>${D.fmtDate(r.startDate)} – ${D.fmtDate(r.endDate)}</td><td><strong>${r.days}</strong></td><td>${D.esc(r.reason)}</td><td><span class="badge ${r.status === 'Approved' ? 'badge-green' : (r.status === 'Rejected' ? 'badge-red' : 'badge-amber')}">${D.esc(r.status)}</span></td>${canApprove ? `<td><div class="row" style="gap:5px">${r.status === 'Pending' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_SALES.decideLeave('${r.id}','Approved')">Approve</button><button type="button" class="btn-sm btn-red" onclick="IKAN_SALES.decideLeave('${r.id}','Rejected')">Reject</button>` : ''}${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditLeaveModal('${r.id}')">Edit</button>` : (r.status !== 'Pending' ? '<small class="muted">Done</small>' : '')}</div></td>` : ''}</tr>`;
               }).join('') || `<tr><td colspan="${canApprove ? 7 : 6}" class="muted">No leave requests yet.</td></tr>`}
             </tbody>
           </table>

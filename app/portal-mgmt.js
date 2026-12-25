@@ -70,6 +70,7 @@
       <div class="between mb-12">
         <div><h2>Sales Team Live Cards</h2><small>Click any employee card to open their full management profile &amp; unified activity timeline</small></div>
         <div class="row">
+          ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.nav('settings')">Edit Team &amp; Settings</button>` : ''}
           <button type="button" class="btn-sm" onclick="IKAN_APP.nav('live')">Live Map →</button>
           <button type="button" class="btn-sm btn-primary" onclick="IKAN_APP.nav('tv')">Office TV Display</button>
         </div>
@@ -95,7 +96,7 @@
             </div>
             <div class="between" style="border-top:1px solid #edf2f7;padding-top:9px;font-size:12px">
               <span>${yr} Sales: <strong>${sales.achievement !== null ? sales.achievement.toFixed(1) + '%' : 'Not Entered'}</strong></span>
-              <span class="muted">${att && att.lastGpsAt ? 'GPS ' + D.esc(att.lastGpsAt) : D.esc(status.detail)}</span>
+              ${ctx.user.role === 'admin' ? `<span class="badge badge-blue" onclick="event.stopPropagation();IKAN_MGMT.openEditEmployeeModal('${emp.id}')">Edit Profile</span>` : `<span class="muted">${att && att.lastGpsAt ? 'GPS ' + D.esc(att.lastGpsAt) : D.esc(status.detail)}</span>`}
             </div>
           </button>
         `).join('')}
@@ -204,6 +205,7 @@
           </div>
         </div>
         <div class="row">
+          ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.openEditEmployeeModal('${D.esc(emp.id)}')">Edit Profile &amp; Photo</button>` : ''}
           <select aria-label="Period filter" onchange="IKAN_APP.setFilter('profileRange', this.value)">
             ${['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly', 'Custom'].map(m => `<option ${rangeMode === m ? 'selected' : ''}>${m}</option>`).join('')}
           </select>
@@ -227,7 +229,10 @@
         <div class="card">
           <div class="between mb-12">
             <div><h2>Unified Activity Timeline (${dayAtt ? D.fmtDate(dayAtt.date) : D.fmtDate(refDate)})</h2><small>Chronological manual actions, automatic geofence events &amp; visit reports</small></div>
-            ${dayAtt && canApprove ? `<button type="button" class="btn-sm" onclick="IKAN_MGMT.openPersonalAbsenceModal('${dayAtt.id}')">+ Personal Absence Adjustment</button>` : ''}
+            <div class="row" style="gap:6px">
+              ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditAttendanceModal('${dayAtt ? D.esc(dayAtt.id) : ''}')">${dayAtt ? 'Edit Attendance' : '+ Add Attendance'}</button>` : ''}
+              ${dayAtt && canApprove ? `<button type="button" class="btn-sm" onclick="IKAN_MGMT.openPersonalAbsenceModal('${dayAtt.id}')">+ Personal Absence</button>` : ''}
+            </div>
           </div>
           ${dayAtt && (dayAtt.events || []).length ? `
             <div class="timeline">
@@ -335,10 +340,13 @@
             <h2>Authorized Work-Period Live Tracking Map</h2>
             <small>IKAN Office (${st.settings.officeLat}, ${st.settings.officeLng}) · Geofence ${st.settings.geofenceRadiusM}m · Tracking stops automatically on End Work &amp; Approved Leave</small>
           </div>
-          <select aria-label="Filter employee on map" onchange="IKAN_APP.setFilter('liveEmpFilter', this.value)">
-            <option value="all">All Active Salespeople</option>
-            ${emps.map(e => `<option value="${e.id}" ${sel === e.id ? 'selected' : ''}>${D.esc(e.name)}</option>`).join('')}
-          </select>
+          <div class="row">
+            ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.setFilter('adminTab','geofence');IKAN_APP.nav('settings')">Edit Geofence &amp; Office</button>` : ''}
+            <select aria-label="Filter employee on map" onchange="IKAN_APP.setFilter('liveEmpFilter', this.value)">
+              <option value="all">All Active Salespeople</option>
+              ${emps.map(e => `<option value="${e.id}" ${sel === e.id ? 'selected' : ''}>${D.esc(e.name)}</option>`).join('')}
+            </select>
+          </div>
         </div>
         ${S.renderGeoMap(pins, { height: 340 })}
       </div>
@@ -365,12 +373,12 @@
         <h2 class="mb-12">Recorded Work-Period GPS Checkpoints (${logs.length})</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Date &amp; Time</th><th>Employee</th><th>Event</th><th>Geofence</th><th>Accuracy</th><th>Map</th></tr></thead>
+            <thead><tr><th>Date &amp; Time</th><th>Employee</th><th>Event</th><th>Geofence</th><th>Accuracy</th><th>Map</th>${ctx.user.role === 'admin' ? '<th>Admin</th>' : ''}</tr></thead>
             <tbody>
               ${logs.slice(0, 60).map(g => {
                 const emp = D.getAllEmployees().find(e => e.id === g.salespersonId);
-                return `<tr><td>${D.fmtDate(g.date)} ${D.esc(g.time)}</td><td><strong>${D.esc(emp ? emp.name : g.salespersonId)}</strong></td><td>${D.esc(g.label)}</td><td><span class="badge ${g.insideOffice ? 'badge-green' : 'badge-blue'}">${g.insideOffice ? 'Inside Office' : g.distanceM + 'm outside'}</span></td><td>${g.accuracyM ? '±' + g.accuracyM + 'm' : '—'}</td><td><a target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${g.lat},${g.lng}">Maps ↗</a></td></tr>`;
-              }).join('') || `<tr><td colspan="6" class="muted">No live GPS checkpoints captured yet. Existing geolocated customer visits are plotted on the map above.</td></tr>`}
+                return `<tr><td>${D.fmtDate(g.date)} ${D.esc(g.time)}</td><td><strong>${D.esc(emp ? emp.name : g.salespersonId)}</strong></td><td>${D.esc(g.label)}</td><td><span class="badge ${g.insideOffice ? 'badge-green' : 'badge-blue'}">${g.insideOffice ? 'Inside Office' : g.distanceM + 'm outside'}</span></td><td>${g.accuracyM ? '±' + g.accuracyM + 'm' : '—'}</td><td><a target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${g.lat},${g.lng}">Maps ↗</a></td>${ctx.user.role === 'admin' ? `<td><button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.deleteGpsLog('${D.esc(g.id)}')">Del</button></td>` : ''}</tr>`;
+              }).join('') || `<tr><td colspan="${ctx.user.role === 'admin' ? 7 : 6}" class="muted">No live GPS checkpoints captured yet. Existing geolocated customer visits are plotted on the map above.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -470,9 +478,9 @@
     const trips = [];
     st.attendance.forEach(a => {
       const emp = D.getAllEmployees().find(e => e.id === a.salespersonId);
-      (a.fieldTrips || []).forEach(tr => {
+      (a.fieldTrips || []).forEach((tr, tIdx) => {
         const linkedVisits = st.visits.filter(v => v.salespersonId === a.salespersonId && v.date === a.date && v.fieldTripNumber === tr.tripNumber);
-        trips.push({ date: a.date, empId: a.salespersonId, empName: emp ? emp.name : a.salespersonId, ...tr, visitsCount: linkedVisits.length });
+        trips.push({ attId: a.id, tripIdx: tIdx, date: a.date, empId: a.salespersonId, empName: emp ? emp.name : a.salespersonId, ...tr, visitsCount: linkedVisits.length });
       });
     });
 
@@ -483,7 +491,7 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Date</th><th>Employee</th><th>Trip #</th><th>Office Departure</th><th>Office Return</th><th>Duration</th><th>Est. Distance</th><th>Meetings Logged</th></tr></thead>
+            <thead><tr><th>Date</th><th>Employee</th><th>Trip #</th><th>Office Departure</th><th>Office Return</th><th>Duration</th><th>Est. Distance</th><th>Meetings Logged</th>${ctx.user.role === 'admin' ? '<th>Admin</th>' : ''}</tr></thead>
             <tbody>
               ${trips.map(tr => `
                 <tr>
@@ -495,8 +503,9 @@
                   <td>${D.fmtDuration(tr.returnTime ? tr.durationMins : D.minsBetween(tr.departTime, D.nowTimeHm()))}</td>
                   <td>${((tr.distanceM || 0) / 1000).toFixed(2)} km</td>
                   <td><span class="badge badge-green">${tr.visitsCount}</span></td>
+                  ${ctx.user.role === 'admin' ? `<td><button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditFieldTripModal('${D.esc(tr.attId)}',${tr.tripIdx})">Edit</button></td>` : ''}
                 </tr>
-              `).join('') || `<tr><td colspan="8" class="muted">No field trips recorded yet. Trips open automatically when an employee leaves the 100m IKAN office geofence.</td></tr>`}
+              `).join('') || `<tr><td colspan="${ctx.user.role === 'admin' ? 9 : 8}" class="muted">No field trips recorded yet. Trips open automatically when an employee leaves the 100m IKAN office geofence.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -619,7 +628,7 @@
                   <td>${D.esc(v.meetingType)}</td>
                   <td><span class="badge ${v.channel === 'Physical' ? 'badge-green' : 'badge-blue'}">${D.esc(v.channel)}</span></td>
                   <td>${v.googleMapsLink ? `<a target="_blank" rel="noreferrer" href="${D.esc(v.googleMapsLink)}">Pin ↗</a>` : '—'}</td>
-                  <td><button type="button" class="btn-sm" onclick="IKAN_MGMT.viewVisitDetail('${D.esc(v.recordId)}')">View</button></td>
+                  <td><div class="row" style="gap:5px"><button type="button" class="btn-sm" onclick="IKAN_MGMT.viewVisitDetail('${D.esc(v.recordId)}')">View</button>${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditVisitModal('${D.esc(v.recordId)}')">Edit</button>` : ''}</div></td>
                 </tr>
               `).join('') || `<tr><td colspan="8" class="muted">No matching visit reports found.</td></tr>`}
             </tbody>
@@ -963,7 +972,10 @@
               <small style="display:block;margin-bottom:6px">Auto Snapshot: ${D.esc(r.autoSnapshot)}</small>
               <p style="font-size:13.5px;margin-bottom:6px"><strong>Notes:</strong> ${D.esc(r.notes)}</p>
               ${r.actionItem ? `<p style="font-size:13.5px"><strong>Decisions / Action:</strong> ${D.esc(r.actionItem)}</p>` : ''}
-              <small class="muted">Recorded by ${D.esc(r.conductedBy)}${r.nextReviewDate ? ' · Next review: ' + D.fmtDate(r.nextReviewDate) : ''}</small>
+              <div class="between">
+                <small class="muted">Recorded by ${D.esc(r.conductedBy)}${r.nextReviewDate ? ' · Next review: ' + D.fmtDate(r.nextReviewDate) : ''}</small>
+                ${ctx.user.role === 'admin' ? `<div class="row" style="gap:6px"><button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditReviewModal('${D.esc(r.id)}')">Edit</button><button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.deleteReview('${D.esc(r.id)}')">Delete</button></div>` : ''}
+              </div>
             </div>
           `).join('') || `<p class="muted">No sales meeting reviews recorded yet.</p>`}
         </div>
@@ -1044,6 +1056,7 @@
               <small>UAE Time</small>
             </div>
             <div class="row no-print" style="gap:8px">
+              ${ctx.user.role === 'admin' ? `<button type="button" class="topbar-btn" onclick="IKAN_MGMT.openEditTvModal()">Edit TV</button>` : ''}
               <button type="button" class="topbar-btn" onclick="IKAN_MGMT.toggleTvPause()">${TV_PAUSED ? 'Resume' : 'Pause'}</button>
               <button type="button" class="topbar-btn" onclick="document.documentElement.requestFullscreen && document.documentElement.requestFullscreen()">Fullscreen</button>
               ${D.PORTAL_MODE !== 'tv' ? `<button type="button" class="topbar-btn" onclick="IKAN_APP.nav('overview')">Exit TV</button>` : `<button type="button" class="topbar-btn" onclick="IKAN_APP.logout()">Sign Out</button>`}
@@ -1814,6 +1827,177 @@
     S.toast('Task deleted.');
     global.IKAN_APP.render();
   }
+
+  function deleteGpsLog(id) {
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const st = D.getState();
+    st.gpsLogs = st.gpsLogs.filter(g => g.id !== id);
+    D.saveState(`Deleted GPS checkpoint ${id}`, 'admin');
+    S.toast('GPS checkpoint removed.');
+    global.IKAN_APP.render();
+  }
+
+  function openEditFieldTripModal(attId, tripIdx) {
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const att = D.getState().attendance.find(a => a.id === attId);
+    const tr = att && (att.fieldTrips || [])[tripIdx];
+    if (!tr) return;
+    S.openModal(`Edit FIELD TRIP ${String(tr.tripNumber).padStart(2, '0')}`, `
+      <form onsubmit="IKAN_MGMT.saveEditedFieldTrip(event,'${D.esc(attId)}',${tripIdx})">
+        <div class="grid-3">
+          <div class="field"><label>Departure Time *</label><input type="time" name="departTime" required value="${D.esc(tr.departTime || '')}"></div>
+          <div class="field"><label>Return Time</label><input type="time" name="returnTime" value="${D.esc(tr.returnTime || '')}"></div>
+          <div class="field"><label>Distance (km)</label><input type="number" step="0.01" name="distanceKm" value="${((tr.distanceM || 0) / 1000).toFixed(2)}"></div>
+        </div>
+        <div class="between mt-12">
+          <button type="button" class="btn-red btn-sm" onclick="IKAN_MGMT.deleteFieldTrip('${D.esc(attId)}',${tripIdx})">Delete Trip</button>
+          <button type="submit" class="btn-primary">Save Field Trip</button>
+        </div>
+      </form>
+    `);
+  }
+
+  function saveEditedFieldTrip(e, attId, tripIdx) {
+    e.preventDefault();
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const att = D.getState().attendance.find(a => a.id === attId);
+    const tr = att && (att.fieldTrips || [])[tripIdx];
+    if (!tr) return;
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    tr.departTime = fd.departTime;
+    tr.returnTime = fd.returnTime || '';
+    tr.durationMins = tr.returnTime ? D.minsBetween(tr.departTime, tr.returnTime) : 0;
+    tr.distanceM = Math.round(Number(fd.distanceKm || 0) * 1000);
+    D.saveState(`Edited field trip ${tr.tripNumber} (${att.date})`, 'admin');
+    document.getElementById('ikan-modal').close();
+    S.toast('Field trip updated.');
+    global.IKAN_APP.render();
+  }
+
+  function deleteFieldTrip(attId, tripIdx) {
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const att = D.getState().attendance.find(a => a.id === attId);
+    if (!att || !confirm('Delete this field trip?')) return;
+    att.fieldTrips.splice(tripIdx, 1);
+    D.saveState(`Deleted field trip on ${att.date}`, 'admin');
+    document.getElementById('ikan-modal').close();
+    S.toast('Field trip deleted.');
+    global.IKAN_APP.render();
+  }
+
+  function openEditReviewModal(revId) {
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const r = D.getState().reviews.find(x => x.id === revId);
+    if (!r) return;
+    S.openModal('Edit Sales Meeting Review', `
+      <form onsubmit="IKAN_MGMT.saveEditedReview(event,'${D.esc(r.id)}')">
+        <div class="grid-2">
+          <div class="field"><label>Review Date *</label><input type="date" name="reviewDate" required value="${D.esc(r.reviewDate)}"></div>
+          <div class="field"><label>Period</label><input name="period" value="${D.esc(r.period || '')}"></div>
+        </div>
+        <div class="field"><label>Discussion Notes *</label><textarea name="notes" required>${D.esc(r.notes || '')}</textarea></div>
+        <div class="field"><label>Action Item</label><textarea name="actionItem" style="min-height:60px">${D.esc(r.actionItem || '')}</textarea></div>
+        <button type="submit" class="btn-primary">Save Review</button>
+      </form>
+    `);
+  }
+
+  function saveEditedReview(e, revId) {
+    e.preventDefault();
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const r = D.getState().reviews.find(x => x.id === revId);
+    if (!r) return;
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    r.reviewDate = fd.reviewDate; r.period = fd.period.trim(); r.notes = fd.notes.trim(); r.actionItem = fd.actionItem.trim();
+    D.saveState(`Edited sales meeting review (${r.reviewDate})`, 'admin');
+    document.getElementById('ikan-modal').close();
+    S.toast('Review updated.');
+    global.IKAN_APP.render();
+  }
+
+  function deleteReview(revId) {
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const st = D.getState();
+    if (!confirm('Delete this review record?')) return;
+    st.reviews = st.reviews.filter(x => x.id !== revId);
+    D.saveState(`Deleted sales meeting review ${revId}`, 'admin');
+    S.toast('Review deleted.');
+    global.IKAN_APP.render();
+  }
+
+  function openEditLeaveModal(lvId) {
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const r = lvId ? D.getState().leaveRequests.find(x => x.id === lvId) : null;
+    S.openModal(r ? 'Edit Leave Request' : 'Add Leave Request (Admin)', `
+      <form onsubmit="IKAN_MGMT.saveEditedLeave(event,'${D.esc(lvId || '')}')">
+        <div class="grid-2">
+          <div class="field"><label>Employee *</label><select name="salespersonId" ${r ? 'disabled' : ''}>${D.getActiveEmployees().map(e => `<option value="${e.id}" ${r && r.salespersonId === e.id ? 'selected' : ''}>${D.esc(e.name)}</option>`).join('')}</select></div>
+          <div class="field"><label>Leave Type *</label><select name="type">${['Annual Leave', 'Vacation', 'Sick Leave', 'Emergency Leave', 'Unpaid Leave'].map(t => `<option ${r && r.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+          <div class="field"><label>Start Date *</label><input type="date" name="startDate" required value="${D.esc(r ? r.startDate : D.todayIso())}"></div>
+          <div class="field"><label>End Date *</label><input type="date" name="endDate" required value="${D.esc(r ? r.endDate : D.todayIso())}"></div>
+          <div class="field"><label>Status</label><select name="status">${['Pending', 'Approved', 'Rejected'].map(s => `<option ${r && r.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+          <div class="field"><label>Reason *</label><input name="reason" required value="${D.esc(r ? r.reason : '')}"></div>
+        </div>
+        <div class="between mt-12">
+          ${r ? `<button type="button" class="btn-red btn-sm" onclick="IKAN_MGMT.deleteLeave('${D.esc(r.id)}')">Delete</button>` : '<span></span>'}
+          <button type="submit" class="btn-primary">Save Leave</button>
+        </div>
+      </form>
+    `);
+  }
+
+  function saveEditedLeave(e, lvId) {
+    e.preventDefault();
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const st = D.getState();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    const days = D.calendarDays(fd.startDate, fd.endDate);
+    if (days <= 0) return S.toast('Invalid date range.', true);
+    if (lvId) {
+      const r = st.leaveRequests.find(x => x.id === lvId);
+      if (!r) return;
+      r.type = fd.type; r.startDate = fd.startDate; r.endDate = fd.endDate; r.days = days; r.status = fd.status; r.reason = fd.reason.trim();
+      D.saveState(`Edited leave request ${lvId}`, 'admin');
+    } else {
+      st.leaveRequests.unshift({ id: D.uid('lv'), salespersonId: fd.salespersonId, type: fd.type, startDate: fd.startDate, endDate: fd.endDate, days, reason: fd.reason.trim(), handover: '', status: fd.status, createdAt: new Date().toISOString() });
+      D.saveState(`Added leave request for ${fd.salespersonId} (${days}d)`, 'admin');
+    }
+    document.getElementById('ikan-modal').close();
+    S.toast('Leave record saved.');
+    global.IKAN_APP.render();
+  }
+
+  function deleteLeave(lvId) {
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const st = D.getState();
+    if (!confirm('Delete this leave request?')) return;
+    st.leaveRequests = st.leaveRequests.filter(x => x.id !== lvId);
+    D.saveState(`Deleted leave request ${lvId}`, 'admin');
+    document.getElementById('ikan-modal').close();
+    S.toast('Leave request deleted.');
+    global.IKAN_APP.render();
+  }
+
+  function openEditTvModal() {
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const sec = D.getState().settings.tvRotationSeconds || 20;
+    S.openModal('Edit Office TV Display Settings', `
+      <form onsubmit="IKAN_MGMT.saveTvSettings(event)">
+        <div class="field"><label>Slide Rotation Interval (seconds)</label><input type="number" name="tvRotationSeconds" min="8" max="120" value="${sec}"></div>
+        <button type="submit" class="btn-primary">Save TV Settings</button>
+      </form>
+    `);
+  }
+
+  function saveTvSettings(e) {
+    e.preventDefault();
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    D.getState().settings.tvRotationSeconds = Math.max(8, Number(e.target.elements.tvRotationSeconds.value || 20));
+    D.saveState('Updated Office TV rotation settings', 'admin');
+    document.getElementById('ikan-modal').close();
+    S.toast('Office TV settings updated.');
+    global.IKAN_APP.render();
+  }
   function savePasswordChange(e) {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target).entries());
@@ -1832,6 +2016,9 @@
     saveCloudConfig, manualCloudPush, manualCloudPull, downloadBackupJson, saveGeofenceConfig, addNewEmployee, saveLeaveBalances, saveCompanyTypes, saveMeetingTypes, savePasswordChange,
     handleAdminPhotoPick, openEditEmployeeModal, saveEditedEmployee, openEditVisitModal, saveEditedVisit, deleteVisit,
     openEditAttendanceModal, saveEditedAttendance, deleteAttendance, openEditCustomerModal, saveEditedCustomer, deleteCustomer,
-    openEditSalesModal, saveEditedSales, openEditTaskModal, saveEditedTask, deleteTask
+    openEditSalesModal, saveEditedSales, openEditTaskModal, saveEditedTask, deleteTask,
+    deleteGpsLog, openEditFieldTripModal, saveEditedFieldTrip, deleteFieldTrip,
+    openEditReviewModal, saveEditedReview, deleteReview,
+    openEditLeaveModal, saveEditedLeave, deleteLeave, openEditTvModal, saveTvSettings
   };
 })(window);

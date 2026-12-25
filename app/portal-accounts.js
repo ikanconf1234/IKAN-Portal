@@ -80,7 +80,7 @@
                   <td>${u.employeesUpdated}</td>
                   <td><span class="badge badge-green">${u.newRecords} new</span> <span class="badge badge-blue">${u.revisedRecords} rev</span></td>
                   <td><span class="badge ${u.status === 'Successfully Updated' ? 'badge-green' : (u.status === 'Duplicate File' ? 'badge-amber' : 'badge-blue')}">${D.esc(u.status)}</span></td>
-                  ${isAdmin ? `<td>${u.previousSalesSnapshot ? `<button type="button" class="btn-sm" onclick="IKAN_ACCOUNTS.restoreVersion('${u.id}')">Rollback</button>` : '—'}</td>` : ''}
+                  ${isAdmin ? `<td><div class="row" style="gap:5px">${u.previousSalesSnapshot ? `<button type="button" class="btn-sm" onclick="IKAN_ACCOUNTS.restoreVersion('${u.id}')">Rollback</button>` : ''}<button type="button" class="btn-sm btn-red" onclick="IKAN_ACCOUNTS.deleteUploadLog('${u.id}')">Del</button></div></td>` : ''}
                 </tr>
               `).join('') || `<tr><td colspan="${isAdmin ? 9 : 8}" class="muted">No Excel reports uploaded yet.</td></tr>`}
             </tbody>
@@ -216,7 +216,17 @@
     global.IKAN_APP.render();
   }
 
+  function deleteUploadLog(uploadId) {
+    const u = global.IKAN_APP.getUser();
+    if (!u || u.role !== 'admin' || !confirm('Remove this upload history entry?')) return;
+    const st = D.getState();
+    st.accountsUploads = st.accountsUploads.filter(x => x.id !== uploadId);
+    D.saveState(`Deleted accounts upload history entry ${uploadId}`, 'admin');
+    S.toast('Upload log removed.');
+    global.IKAN_APP.render();
+  }
+
   global.IKAN_ACCOUNTS = {
-    renderAccountsPortal, setReportDate, handleFile, confirmSubmit, clearPreview, restoreVersion
+    renderAccountsPortal, setReportDate, handleFile, confirmSubmit, clearPreview, restoreVersion, deleteUploadLog
   };
 })(window);
