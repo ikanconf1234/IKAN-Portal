@@ -401,9 +401,9 @@
   function getDayRouteData(empId, dateIso) {
     const st = D.getState();
     const att = st.attendance.find(a => a.salespersonId === empId && a.date === dateIso) || null;
-    const savedPts = (att && Array.isArray(att.routePoints) ? att.routePoints : []).map(p => ({
+    const savedPts = (att && Array.isArray(att.routePoints) ? att.routePoints : []).map((p, idx) => ({
       time: p.t || '', lat: Number(p.lat), lng: Number(p.lng), acc: p.acc || 0, insideOffice: Boolean(p.insideOffice),
-      label: p.label || (p.insideOffice ? 'IKAN Office' : 'Route point'), kind: 'route'
+      label: p.label || (p.insideOffice ? 'IKAN Office' : 'Route point'), kind: 'route', routeIdx: idx
     }));
     const dayLogs = (st.gpsLogs || []).filter(g => g.salespersonId === empId && g.date === dateIso && g.lat && g.lng)
       .slice().reverse().map(g => ({
@@ -511,7 +511,9 @@
         <div class="card stack" style="align-content:start;max-height:470px;overflow-y:auto">
           <div class="between">
             <h3>Chronological Day Travel Log (${route.trail.length})</h3>
-            <small>${D.fmtDate(selDate)}</small>
+            <div class="row" style="gap:6px">
+              ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.openEditRoutePointModal('${D.esc(emp.id)}','${D.esc(selDate)}','new','')">+ Add Location</button>` : `<small>${D.fmtDate(selDate)}</small>`}
+            </div>
           </div>
           ${route.trail.length ? `
             <div class="timeline">
@@ -523,11 +525,18 @@
                     <strong>${D.esc(pt.label)}</strong>
                     <small style="display:block">${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}${pt.acc ? ' · ±' + pt.acc + 'm' : ''}</small>
                   </div>
-                  <a class="btn-sm" target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${pt.lat},${pt.lng}">Map ↗</a>
+                  <div class="row" style="gap:4px">
+                    <a class="btn-sm" target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${pt.lat},${pt.lng}">Map ↗</a>
+                    ${ctx.user.role === 'admin' ? (
+                      pt.kind === 'visit'
+                        ? `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditVisitModal('${D.esc(pt.recordId)}')">Edit</button>`
+                        : `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditRoutePointModal('${D.esc(emp.id)}','${D.esc(selDate)}','${pt.kind}','${pt.kind === 'route' ? pt.routeIdx : D.esc(pt.id)}')">Edit</button>`
+                    ) : ''}
+                  </div>
                 </div>
               `).join('')}
             </div>
-          ` : `<p class="muted" style="padding:20px 0">No GPS route saved for ${D.esc(emp.name)} on ${D.fmtDate(selDate)}. Select one of the <strong>Saved Travel Days</strong> chips above to view recorded routes.</p>`}
+          ` : `<p class="muted" style="padding:20px 0">No GPS route saved for ${D.esc(emp.name)} on ${D.fmtDate(selDate)}. Select one of the <strong>Saved Travel Days</strong> chips above${ctx.user.role === 'admin' ? ' or click <strong>+ Add Location</strong>' : ''}.</p>`}
         </div>
       </div>
 
@@ -1334,6 +1343,7 @@
             <button type="button" class="btn-green" onclick="IKAN_MGMT.manualCloudPush()">Push Local → Cloud</button>
             <button type="button" onclick="IKAN_MGMT.manualCloudPull()">Pull Cloud → Local</button>
             <button type="button" onclick="IKAN_MGMT.downloadBackupJson()">Export JSON Backup</button>
+            <label class="btn-sm" style="border:1px solid var(--border);background:#fff;cursor:pointer;display:inline-flex;align-items:center">Import JSON Backup<input type="file" accept=".json" style="display:none" onchange="IKAN_MGMT.importBackupJson(this.files[0])"></label>
           </div>
           <small style="display:block;margin-top:10px">Last sync: <strong>${D.esc(st.lastSyncAt || 'Not synced yet')}</strong>${st.lastSyncError ? ' · ' + D.esc(st.lastSyncError) : ''}</small>
         </form>
@@ -1725,6 +1735,8 @@
           <div class="field"><label>Designation</label><input name="designation" value="${D.esc(v.designation || '')}"></div>
           <div class="field"><label>Phone</label><input name="contactNumber" value="${D.esc(v.contactNumber || '')}"></div>
           <div class="field"><label>Email</label><input name="emailId" value="${D.esc(v.emailId || '')}"></div>
+          <div class="field"><label>GPS Latitude</label><input name="latitude" value="${D.esc(v.latitude || '')}" placeholder="e.g., 25.108026"></div>
+          <div class="field"><label>GPS Longitude</label><input name="longitude" value="${D.esc(v.longitude || '')}" placeholder="e.g., 55.226544"></div>
           <div class="field span-2"><label>Meeting Type</label><input name="meetingType" value="${D.esc(v.meetingType || '')}"></div>
         </div>
         <div class="field"><label>Description *</label><textarea name="description" required>${D.esc(v.description || '')}</textarea></div>
@@ -1751,6 +1763,9 @@
     v.emailId = fd.emailId.trim();
     v.meetingType = fd.meetingType.trim();
     v.channel = D.classifyChannel(v.meetingType);
+    v.latitude = (fd.latitude || '').trim();
+    v.longitude = (fd.longitude || '').trim();
+    v.googleMapsLink = (v.latitude && v.longitude) ? `https://www.google.com/maps?q=${v.latitude},${v.longitude}` : '';
     v.description = fd.description.trim();
     v.remarks = fd.remarks.trim();
     D.upsertCustomerFromVisit(v);
@@ -2396,7 +2411,10 @@
                 <small style="display:block">${isStaff ? 'Private 1:1 thread with IKAN Management' : `Private 1:1 thread · ${D.esc(status.label)}`}</small>
               </div>
             </div>
-            <span class="badge ${status.badge}"><span class="dot ${status.dot}"></span>${D.esc(status.label)}</span>
+            <div class="row" style="gap:8px">
+              ${ctx.user.role === 'admin' && msgs.length ? `<button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.clearChatThread('${D.esc(emp.id)}')">Clear Chat</button>` : ''}
+              <span class="badge ${status.badge}"><span class="dot ${status.dot}"></span>${D.esc(status.label)}</span>
+            </div>
           </div>
 
           <div class="chat-msgs">
@@ -2404,7 +2422,10 @@
               const isMine = isStaff ? m.senderRole === 'salesperson' : m.senderRole !== 'salesperson';
               return `
                 <div class="chat-bubble ${isMine ? 'me' : 'them'}">
-                  <div style="font-weight:700;font-size:11px;opacity:0.75;margin-bottom:2px">${D.esc(m.senderName)}</div>
+                  <div class="between" style="gap:8px;margin-bottom:2px">
+                    <span style="font-weight:700;font-size:11px;opacity:0.75">${D.esc(m.senderName)}</span>
+                    ${ctx.user.role === 'admin' ? `<button type="button" style="border:0;background:transparent;color:inherit;opacity:0.7;padding:0 3px;font-size:11px" onclick="IKAN_MGMT.deleteChatMessage('${D.esc(emp.id)}','${D.esc(m.id)}')">×</button>` : ''}
+                  </div>
                   <div>${D.esc(m.text)}</div>
                   <span class="chat-time">${D.esc(m.at)}</span>
                 </div>
@@ -2454,6 +2475,116 @@
     e.target.reset(); S.toast('Password updated.');
   }
 
+  // Admin Full Edit for Chronological Day Travel Log & Locations
+  function openEditRoutePointModal(empId, dateIso, kind, refId) {
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const st = D.getState();
+    let pt = { time: D.nowTimeHm(), label: '', lat: st.settings.officeLat, lng: st.settings.officeLng, insideOffice: false };
+    if (kind === 'route') {
+      const att = st.attendance.find(a => a.salespersonId === empId && a.date === dateIso);
+      const r = att && att.routePoints && att.routePoints[Number(refId)];
+      if (r) pt = { time: r.t || '', label: r.label || '', lat: r.lat, lng: r.lng, insideOffice: Boolean(r.insideOffice) };
+    } else if (kind === 'log') {
+      const g = (st.gpsLogs || []).find(x => x.id === refId);
+      if (g) pt = { time: g.time || '', label: g.label || '', lat: g.lat, lng: g.lng, insideOffice: Boolean(g.insideOffice) };
+    }
+    S.openModal(kind === 'new' ? `Add Location to Travel Log (${D.fmtDate(dateIso)})` : `Edit Travel Location (${D.fmtDate(dateIso)})`, `
+      <form onsubmit="IKAN_MGMT.saveRoutePoint(event,'${D.esc(empId)}','${D.esc(dateIso)}','${D.esc(kind)}','${D.esc(refId)}')">
+        <div class="grid-2">
+          <div class="field"><label>Time (HH:MM) *</label><input type="time" name="time" required value="${D.esc(pt.time)}"></div>
+          <div class="field"><label>Zone</label><select name="insideOffice"><option value="false" ${!pt.insideOffice ? 'selected' : ''}>Outside / Field Location</option><option value="true" ${pt.insideOffice ? 'selected' : ''}>Inside IKAN Office</option></select></div>
+          <div class="field span-2"><label>Location Name / Label *</label><input name="label" required placeholder="e.g., Al Quoz — Emaar Site" value="${D.esc(pt.label)}"></div>
+          <div class="field"><label>Latitude *</label><input type="number" step="any" name="lat" required value="${pt.lat}"></div>
+          <div class="field"><label>Longitude *</label><input type="number" step="any" name="lng" required value="${pt.lng}"></div>
+        </div>
+        <div class="between mt-12">
+          ${kind !== 'new' ? `<button type="button" class="btn-red btn-sm" onclick="IKAN_MGMT.deleteRoutePoint('${D.esc(empId)}','${D.esc(dateIso)}','${D.esc(kind)}','${D.esc(refId)}')">Delete Location</button>` : '<span></span>'}
+          <button type="submit" class="btn-primary">Save Location</button>
+        </div>
+      </form>
+    `);
+  }
+
+  function saveRoutePoint(e, empId, dateIso, kind, refId) {
+    e.preventDefault();
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const st = D.getState();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    const lat = Number(fd.lat), lng = Number(fd.lng);
+    const inside = fd.insideOffice === 'true';
+    const dist = D.distanceMetres(lat, lng, Number(st.settings.officeLat), Number(st.settings.officeLng));
+
+    if (kind === 'log') {
+      const g = (st.gpsLogs || []).find(x => x.id === refId);
+      if (g) { g.time = fd.time; g.label = fd.label.trim(); g.lat = lat.toFixed(6); g.lng = lng.toFixed(6); g.insideOffice = inside; g.distanceM = dist; }
+    } else {
+      let att = st.attendance.find(a => a.salespersonId === empId && a.date === dateIso);
+      if (!att) {
+        att = { id: D.uid('att'), salespersonId: empId, date: dateIso, startTime: fd.time, endTime: '', lateMinutes: D.calcLateMinutes(fd.time, st.settings), workLocation: inside ? 'In office' : 'Field', fieldTrips: [], detectedStops: [], personalDeductions: [], routePoints: [], events: [], outsideMinutes: 0, travelDistanceM: 0 };
+        st.attendance.unshift(att);
+      }
+      att.routePoints = att.routePoints || [];
+      const rec = { t: fd.time, lat, lng, acc: 10, insideOffice: inside, distM: dist, label: fd.label.trim() };
+      if (kind === 'route' && att.routePoints[Number(refId)]) att.routePoints[Number(refId)] = rec;
+      else att.routePoints.push(rec);
+      att.routePoints.sort((a, b) => String(a.t).localeCompare(String(b.t)));
+      att.lastLat = lat.toFixed(6); att.lastLng = lng.toFixed(6); att.lastLocationLabel = fd.label.trim();
+    }
+    D.saveState(`Edited travel route location (${empId}, ${dateIso}): ${fd.label.trim()}`, 'admin');
+    document.getElementById('ikan-modal').close();
+    S.toast('Travel log location saved.');
+    global.IKAN_APP.render();
+  }
+
+  function deleteRoutePoint(empId, dateIso, kind, refId) {
+    if (global.IKAN_APP.getUser().role !== 'admin' || !confirm('Remove this location from the travel log?')) return;
+    const st = D.getState();
+    if (kind === 'log') {
+      st.gpsLogs = (st.gpsLogs || []).filter(g => g.id !== refId);
+    } else if (kind === 'route') {
+      const att = st.attendance.find(a => a.salespersonId === empId && a.date === dateIso);
+      if (att && att.routePoints) att.routePoints.splice(Number(refId), 1);
+    }
+    D.saveState(`Deleted travel route location (${empId}, ${dateIso})`, 'admin');
+    document.getElementById('ikan-modal').close();
+    S.toast('Location removed from travel log.');
+    global.IKAN_APP.render();
+  }
+
+  function deleteChatMessage(empId, msgId) {
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    const st = D.getState();
+    if (st.chats && st.chats[empId]) st.chats[empId] = st.chats[empId].filter(m => m.id !== msgId);
+    D.saveState(`Deleted chat message (${empId})`, 'admin');
+    global.IKAN_APP.render();
+  }
+
+  function clearChatThread(empId) {
+    if (global.IKAN_APP.getUser().role !== 'admin' || !confirm(`Clear all messages in ${empId}'s chat thread?`)) return;
+    const st = D.getState();
+    st.chats = st.chats || {};
+    st.chats[empId] = [];
+    D.saveState(`Cleared chat thread (${empId})`, 'admin');
+    S.toast('Chat thread cleared.');
+    global.IKAN_APP.render();
+  }
+
+  function importBackupJson(file) {
+    if (!file || global.IKAN_APP.getUser().role !== 'admin') return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const parsed = JSON.parse(ev.target.result);
+        if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.visits)) throw new Error('Invalid IKAN backup file.');
+        Object.assign(D.getState(), parsed);
+        D.saveState(`Restored full JSON backup (${file.name})`, 'admin');
+        S.toast('JSON backup restored and synced to cloud.');
+        global.IKAN_APP.render();
+      } catch (err) { S.toast('Import failed: ' + err.message, true); }
+    };
+    reader.readAsText(file);
+  }
+
   global.IKAN_MGMT = {
     renderMgmtOverview, renderEmployeeProfiles, renderLiveTracking, renderAttendanceAnalytics, renderFieldTrips,
     renderVisitReports, viewVisitDetail, renderCustomerDatabase, renderSalesPerformance, renderTasksView, renderSalesMeetingReview,
@@ -2469,6 +2600,7 @@
     openEditReviewModal, saveEditedReview, deleteReview,
     openEditLeaveModal, saveEditedLeave, deleteLeave, openEditTvModal, saveTvSettings,
     mountLeafletMaps, exportDayRouteCsv, renderProductsLibrary, addProduct, addProductDoc, openEditProductModal, saveEditedProduct, deleteProduct,
-    renderIndividualChats, sendChatMessage
+    renderIndividualChats, sendChatMessage, deleteChatMessage, clearChatThread,
+    openEditRoutePointModal, saveRoutePoint, deleteRoutePoint, importBackupJson
   };
 })(window);
