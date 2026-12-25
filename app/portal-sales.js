@@ -630,6 +630,51 @@
     `;
   }
 
+  function renderDateDropdowns(prefix, defaultIso, onChangeJs) {
+    const iso = (defaultIso || D.todayIso()).slice(0, 10);
+    const [yy, mm, dd] = iso.split('-').map(Number);
+    const years = [2025, 2026, 2027, 2028];
+    const days = Array.from({ length: 31 }, (_, i) => i + 1);
+    return `
+      <div style="display:grid;grid-template-columns:68px 1fr 82px;gap:6px">
+        <select name="${prefix}_d" aria-label="${prefix} day" onchange="${onChangeJs}" style="padding:8px 6px">
+          ${days.map(d => `<option value="${String(d).padStart(2, '0')}" ${d === dd ? 'selected' : ''}>${String(d).padStart(2, '0')}</option>`).join('')}
+        </select>
+        <select name="${prefix}_m" aria-label="${prefix} month" onchange="${onChangeJs}" style="padding:8px 6px">
+          ${D.MONTHS.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}" ${(i + 1) === mm ? 'selected' : ''}>${m}</option>`).join('')}
+        </select>
+        <select name="${prefix}_y" aria-label="${prefix} year" onchange="${onChangeJs}" style="padding:8px 6px">
+          ${years.map(y => `<option value="${y}" ${y === yy ? 'selected' : ''}>${y}</option>`).join('')}
+        </select>
+      </div>
+      <input type="hidden" name="${prefix}Date" value="${D.esc(iso)}">
+    `;
+  }
+
+  function syncLeaveDateDropdowns(form, changedPrefix) {
+    if (!form) return;
+    const read = p => {
+      const y = Number(form.elements[p + '_y'].value);
+      const m = Number(form.elements[p + '_m'].value);
+      const maxD = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      let d = Number(form.elements[p + '_d'].value);
+      if (d > maxD) { d = maxD; form.elements[p + '_d'].value = String(d).padStart(2, '0'); }
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    };
+    const sIso = read('start');
+    let eIso = read('end');
+    if (changedPrefix === 'start' && eIso < sIso) {
+      eIso = sIso;
+      const [ey, em, ed] = eIso.split('-');
+      form.elements.end_y.value = ey;
+      form.elements.end_m.value = em;
+      form.elements.end_d.value = ed;
+    }
+    form.elements.startDate.value = sIso;
+    form.elements.endDate.value = eIso;
+    previewLeaveDays(form);
+  }
+
   function renderLeaveView(ctx) {
     const st = D.getState();
     const isStaff = ctx.user.role === 'salesperson';
@@ -654,12 +699,18 @@
         ${isStaff ? `
           <form class="card" onsubmit="IKAN_SALES.submitLeave(event)">
             <h2 class="mb-12">Apply for Leave / Vacation</h2>
-            <div class="grid-3">
-              <div class="field"><label>Leave Type *</label><select name="type" required><option>Annual Leave</option><option>Vacation</option><option>Sick Leave</option><option>Emergency Leave</option><option>Unpaid Leave</option></select></div>
-              <div class="field"><label>Start Date *</label><input type="date" name="startDate" required oninput="IKAN_SALES.previewLeaveDays(this.form)"></div>
-              <div class="field"><label>End Date *</label><input type="date" name="endDate" required oninput="IKAN_SALES.previewLeaveDays(this.form)"></div>
+            <div class="field"><label>Leave Type *</label><select name="type" required><option>Annual Leave</option><option>Vacation</option><option>Sick Leave</option><option>Emergency Leave</option><option>Unpaid Leave</option></select></div>
+            <div class="grid-2">
+              <div class="field">
+                <label>Start Date (Scroll &amp; Select) *</label>
+                ${renderDateDropdowns('start', D.todayIso(), "IKAN_SALES.syncLeaveDateDropdowns(this.form,'start')")}
+              </div>
+              <div class="field">
+                <label>End Date (Scroll &amp; Select) *</label>
+                ${renderDateDropdowns('end', D.todayIso(), "IKAN_SALES.syncLeaveDateDropdowns(this.form,'end')")}
+              </div>
             </div>
-            <div id="lv-days-box" class="mb-12" style="background:var(--green-100);color:var(--green-700);padding:8px 12px;border-radius:8px;font-size:13px;font-weight:600">Select dates to calculate calendar days (includes Sat/Sun &amp; public holidays).</div>
+            <div id="lv-days-box" class="mb-12" style="background:var(--green-100);color:var(--green-700);padding:8px 12px;border-radius:8px;font-size:13px;font-weight:600">Calculated duration: 1 calendar day(s) (includes weekends &amp; public holidays).</div>
             <div class="field"><label>Reason (omit medical details) *</label><input type="text" name="reason" required placeholder="Leave reason"></div>
             <div class="field"><label>Handover Notes</label><input type="text" name="handover" placeholder="Pending follow-ups &amp; backup salesperson"></div>
             <div class="between mt-12">
@@ -896,6 +947,6 @@
     renderSalesHome, renderAddMeeting, renderSalesAttendance, renderLeaveView,
     startWork, endWork, ensureAutoGps, stopAutoGpsWatch, getLiveGps: () => LAST_GPS_STATE,
     setDraft, autofillFromCustomer, confirmStopIntoMeeting, addAnotherDraft, selectDraft, removeDraft, saveDraft, loadPendingDraft, submitCurrentMeeting, submitAllDrafts,
-    previewLeaveDays, submitLeave, decideLeave
+    previewLeaveDays, syncLeaveDateDropdowns, submitLeave, decideLeave
   };
 })(window);
