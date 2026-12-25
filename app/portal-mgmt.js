@@ -303,7 +303,7 @@
         </div>
         <div class="row">
           ${isAdmin ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.openEditEmployeeModal('${D.esc(emp.id)}')">Edit Profile &amp; Photo</button>` : ''}
-          <input type="date" value="${D.esc(selDate)}" style="color:var(--navy-900)" onchange="IKAN_APP.setFilter('dashDate', this.value)">
+          <input type="date" value="${D.esc(selDate)}" style="color:var(--navy-900)" onchange="IKAN_MGMT.selectTravelCalDate('dashDate','dashCalYm',this.value)">
           <select style="color:var(--navy-900)" onchange="IKAN_APP.setFilter('selectedYear', this.value)">
             ${years.map(y => `<option value="${y}" ${y === yr ? 'selected' : ''}>${y}</option>`).join('')}
           </select>
@@ -318,47 +318,46 @@
         <div class="kpi-card"><span class="kpi-label">Leave &amp; Open Tasks</span><span class="kpi-val">${lvSum.available}d · ${empTasks.filter(t => !['Completed', 'Cancelled'].includes(t.status)).length}</span><span class="kpi-sub">${lvSum.pendingCount} pending leave · ${empMsgs.length} chat msg(s)</span></div>
       </div>
 
-      <!-- 1. FULL-DAY SAVED DUBAI TRAVEL MAP + CHRONOLOGICAL TRAVEL LOG -->
+      <!-- 1. FULL-DAY SAVED DUBAI TRAVEL MAP + TRAVEL CALENDAR + CHRONOLOGICAL TRAVEL LOG -->
       <div class="card mb-16">
         <div class="between mb-12">
           <div>
-            <h2>1 · Full-Day Travel Map &amp; Chronological Travel Log (${D.fmtDate(selDate)})</h2>
-            <small>All GPS locations saved automatically by date — click any saved travel day below</small>
+            <h2>1 · Full-Day Travel Map &amp; Recorded Calendar (${D.fmtDate(selDate)})</h2>
+            <small>Select any Year &amp; Month in the calendar — <strong style="color:#15803d">Green dates</strong> have saved travel routes &amp; GPS stops</small>
           </div>
           <div class="row" style="gap:6px">
             ${isAdmin ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.openEditRoutePointModal('${D.esc(emp.id)}','${D.esc(selDate)}','new','')">+ Add Location</button>` : ''}
             <button type="button" class="btn-sm" onclick="IKAN_MGMT.exportDayRouteCsv('${D.esc(emp.id)}','${D.esc(selDate)}')">Export Day Route CSV</button>
           </div>
         </div>
-        <div class="row mb-12" style="gap:6px">
-          <small style="font-weight:700">Saved Travel Days:</small>
-          ${recentDates.map(dt => `<button type="button" class="btn-sm ${dt === selDate ? 'btn-red' : ''}" onclick="IKAN_APP.setFilter('dashDate','${dt}')">${dt === D.todayIso() ? 'Today' : D.fmtDate(dt)}</button>`).join('')}
-        </div>
         <div class="grid-asymmetric">
-          <div>${renderStreetMapSlot('person-full-map', mapPins, 350, true)}</div>
-          <div style="max-height:350px;overflow-y:auto;border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:#fafcff">
-            <h3 class="mb-12">Chronological Day Travel Log (${route.trail.length})</h3>
-            ${route.trail.length ? `
-              <div class="timeline">
-                ${route.trail.map((pt, i) => `
-                  <div class="timeline-row">
-                    <span class="timeline-time">${D.esc(pt.time || '#' + (i + 1))}</span>
-                    <span class="dot ${pt.kind === 'visit' ? 'dot-blue' : (pt.insideOffice ? 'dot-green' : 'dot-amber')}"></span>
-                    <div>
-                      <strong>${D.esc(pt.label)}</strong>
-                      <small class="place-name" data-lat="${pt.lat}" data-lng="${pt.lng}" style="display:block;color:var(--navy-800);font-weight:600">📍 ${D.esc(pt.placeName || getCachedPlaceName(pt.lat, pt.lng) || 'Loading place name…')}</small>
-                      <small style="display:block;font-size:11px">${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}</small>
+          <div>${renderStreetMapSlot('person-full-map', mapPins, 430, true)}</div>
+          <div class="stack" style="gap:10px">
+            ${renderTravelCalendar(emp.id, selDate, 'dashDate', 'dashCalYm', ctx)}
+            <div style="max-height:215px;overflow-y:auto;border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:#fafcff">
+              <h3 class="mb-12">Chronological Day Travel Log (${route.trail.length})</h3>
+              ${route.trail.length ? `
+                <div class="timeline">
+                  ${route.trail.map((pt, i) => `
+                    <div class="timeline-row">
+                      <span class="timeline-time">${D.esc(pt.time || '#' + (i + 1))}</span>
+                      <span class="dot ${pt.kind === 'visit' ? 'dot-blue' : (pt.insideOffice ? 'dot-green' : 'dot-amber')}"></span>
+                      <div>
+                        <strong>${D.esc(pt.label)}</strong>
+                        <small class="place-name" data-lat="${pt.lat}" data-lng="${pt.lng}" style="display:block;color:var(--navy-800);font-weight:600">📍 ${D.esc(pt.placeName || getCachedPlaceName(pt.lat, pt.lng) || 'Loading place name…')}</small>
+                        <small style="display:block;font-size:11px">${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}</small>
+                      </div>
+                      <div class="row" style="gap:4px">
+                        <a class="btn-sm" target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${pt.lat},${pt.lng}">Map ↗</a>
+                        ${isAdmin ? (pt.kind === 'visit'
+                          ? `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditVisitModal('${D.esc(pt.recordId)}')">Edit</button>`
+                          : `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditRoutePointModal('${D.esc(emp.id)}','${D.esc(selDate)}','${pt.kind}','${pt.kind === 'route' ? pt.routeIdx : D.esc(pt.id)}')">Edit</button>`) : ''}
+                      </div>
                     </div>
-                    <div class="row" style="gap:4px">
-                      <a class="btn-sm" target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${pt.lat},${pt.lng}">Map ↗</a>
-                      ${isAdmin ? (pt.kind === 'visit'
-                        ? `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditVisitModal('${D.esc(pt.recordId)}')">Edit</button>`
-                        : `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditRoutePointModal('${D.esc(emp.id)}','${D.esc(selDate)}','${pt.kind}','${pt.kind === 'route' ? pt.routeIdx : D.esc(pt.id)}')">Edit</button>`) : ''}
-                    </div>
-                  </div>
-                `).join('')}
-              </div>
-            ` : `<p class="muted">No GPS route points saved on ${D.fmtDate(selDate)}.</p>`}
+                  `).join('')}
+                </div>
+              ` : `<p class="muted">No GPS route points saved on ${D.fmtDate(selDate)}. Click any <strong style="color:#15803d">green date</strong> in the calendar above to replay a recorded day.</p>`}
+            </div>
           </div>
         </div>
       </div>
@@ -755,6 +754,85 @@
     return { att, trail: combined, visits: dayVisits, logs: dayLogs, distanceKm: Number((calcDistM / 1000).toFixed(2)) };
   }
 
+  // Interactive Recorded-Dates Travel Calendar (Green = Saved Route Day, Red = Selected Date)
+  const TRAVEL_CAL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function getRecordedDatesMap(empId) {
+    const st = D.getState();
+    const map = new Map();
+    const add = (dt, n) => { if (dt && /^\d{4}-\d{2}-\d{2}$/.test(dt)) map.set(dt, (map.get(dt) || 0) + (n || 1)); };
+    st.attendance.filter(a => a.salespersonId === empId).forEach(a => add(a.date, (a.routePoints && a.routePoints.length) || 1));
+    st.visits.filter(v => v.salespersonId === empId && v.latitude && v.longitude).forEach(v => add(v.date, 1));
+    (st.gpsLogs || []).filter(g => g.salespersonId === empId && g.lat && g.lng).forEach(g => add(g.date, 1));
+    return map;
+  }
+  function shiftTravelCalMonth(calKey, ym, delta) {
+    const [y, m] = String(ym || D.todayIso().slice(0, 7)).split('-').map(Number);
+    const d = new Date(Date.UTC(y, (m - 1) + delta, 1));
+    const nextYm = d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0');
+    global.IKAN_APP.setFilter(calKey, nextYm);
+  }
+  function selectTravelCalDate(filterKey, calKey, isoDate) {
+    global.IKAN_APP.setFilter(calKey, isoDate.slice(0, 7));
+    global.IKAN_APP.setFilter(filterKey, isoDate);
+  }
+  function renderTravelCalendar(empId, selDate, filterKey, calKey, ctx) {
+    const recMap = getRecordedDatesMap(empId);
+    const today = D.todayIso();
+    const activeYm = (ctx && ctx[calKey]) || (selDate || today).slice(0, 7);
+    const [yr, mo] = activeYm.split('-').map(Number);
+    const firstDow = new Date(Date.UTC(yr, mo - 1, 1)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+
+    // Available years (every year with recorded data + 2025..2027)
+    const yrSet = new Set([2025, 2026, 2027, Number(today.slice(0, 4)), yr]);
+    recMap.forEach((_, dt) => yrSet.add(Number(dt.slice(0, 4))));
+    const years = [...yrSet].sort((a, b) => b - a);
+
+    // Count recorded days per month in selected year so user immediately sees which months have routes
+    const monthCounts = Array(12).fill(0);
+    recMap.forEach((_, dt) => {
+      if (Number(dt.slice(0, 4)) === yr) monthCounts[Number(dt.slice(5, 7)) - 1]++;
+    });
+
+    const cells = [];
+    for (let i = 0; i < firstDow; i++) cells.push('<div></div>');
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = `${yr}-${String(mo).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const cnt = recMap.get(iso) || 0;
+      const cls = ['tcal-day', cnt ? 'has-rec' : '', iso === selDate ? 'is-sel' : '', iso === today ? 'is-today' : ''].filter(Boolean).join(' ');
+      const tip = cnt ? `${D.fmtDate(iso)}: ${cnt} recorded stop(s) — click to replay` : `${D.fmtDate(iso)}: No route recorded`;
+      cells.push(`<button type="button" class="${cls}" title="${D.esc(tip)}" onclick="IKAN_MGMT.selectTravelCalDate('${filterKey}','${calKey}','${iso}')">${day}</button>`);
+    }
+
+    const totalRecInMonth = monthCounts[mo - 1];
+    return `
+      <div class="tcal-box">
+        <div class="tcal-head">
+          <div class="row" style="gap:4px">
+            <button type="button" class="btn-sm" style="padding:3px 8px" title="Previous month" onclick="IKAN_MGMT.shiftTravelCalMonth('${calKey}','${activeYm}',-1)">◀</button>
+            <select aria-label="Calendar month" onchange="IKAN_APP.setFilter('${calKey}','${yr}-'+String(this.value).padStart(2,'0'))">
+              ${TRAVEL_CAL_MONTHS.map((mn, i) => `<option value="${i + 1}" ${i + 1 === mo ? 'selected' : ''}>${mn}${monthCounts[i] ? ` (${monthCounts[i]}✓)` : ''}</option>`).join('')}
+            </select>
+            <select aria-label="Calendar year" onchange="IKAN_APP.setFilter('${calKey}',this.value+'-${String(mo).padStart(2,'0')}')">
+              ${years.map(y => `<option value="${y}" ${y === yr ? 'selected' : ''}>${y}</option>`).join('')}
+            </select>
+            <button type="button" class="btn-sm" style="padding:3px 8px" title="Next month" onclick="IKAN_MGMT.shiftTravelCalMonth('${calKey}','${activeYm}',1)">▶</button>
+          </div>
+          <button type="button" class="btn-sm" style="padding:3px 8px" onclick="IKAN_MGMT.selectTravelCalDate('${filterKey}','${calKey}','${today}')">Today</button>
+        </div>
+        <div class="tcal-grid">
+          ${['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => `<div class="tcal-dow">${d}</div>`).join('')}
+          ${cells.join('')}
+        </div>
+        <div class="tcal-legend">
+          <span><i class="tcal-swatch" style="background:#dcfce7;border:1.5px solid #16a34a"></i>Recorded (${totalRecInMonth} in ${TRAVEL_CAL_MONTHS[mo - 1].slice(0, 3)})</span>
+          <span><i class="tcal-swatch" style="background:var(--red-600)"></i>Selected</span>
+          <span><i class="tcal-swatch" style="background:#f8fafc;border:1px solid #cbd5e1"></i>No Route</span>
+        </div>
+      </div>
+    `;
+  }
+
   function renderLiveTracking(ctx) {
     const st = D.getState();
     const emps = D.getActiveEmployees();
@@ -764,12 +842,6 @@
     const route = getDayRouteData(emp.id, selDate);
     const status = D.getEmployeeStatus(emp.id);
 
-    // Collect recent dates that have saved travel routes or geolocated visits for quick 1-click replay
-    const dateSet = new Set([D.todayIso()]);
-    st.attendance.filter(a => a.salespersonId === emp.id).forEach(a => dateSet.add(a.date));
-    st.visits.filter(v => v.salespersonId === emp.id && v.latitude && v.longitude).slice(0, 12).forEach(v => dateSet.add(v.date));
-    const recentDates = [...dateSet].sort((a, b) => b.localeCompare(a)).slice(0, 7);
-
     const mapPins = route.trail.map((pt, idx) => ({
       lat: pt.lat,
       lng: pt.lng,
@@ -778,12 +850,12 @@
     }));
 
     return `
-      <!-- Top Employee + Full-Day History Date Picker Bar -->
+      <!-- Top Employee Selector Bar -->
       <div class="card mb-16">
         <div class="between mb-12">
           <div>
-            <h2>Full-Day Travel Map &amp; Saved Route History</h2>
-            <small>Every route point travelled during work hours is saved automatically by date — pick any employee &amp; any date to replay their full day</small>
+            <h2>Full-Day Travel Map &amp; Recorded Calendar</h2>
+            <small>Select an employee, choose any Month &amp; Year in the calendar, and click any <strong style="color:#15803d">green recorded date</strong> to replay their full Dubai route</small>
           </div>
           <div class="row">
             ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.setFilter('adminTab','geofence');IKAN_APP.nav('settings')">Edit Geofence</button>` : ''}
@@ -800,16 +872,9 @@
             `).join('')}
           </div>
           <div class="row">
-            <label style="font-size:12.5px;font-weight:700;color:var(--muted)">Travel Date:</label>
-            <input type="date" value="${D.esc(selDate)}" onchange="IKAN_APP.setFilter('liveDate', this.value)">
+            <label style="font-size:12.5px;font-weight:700;color:var(--muted)">Selected Date:</label>
+            <input type="date" value="${D.esc(selDate)}" onchange="IKAN_MGMT.selectTravelCalDate('liveDate','liveCalYm',this.value)">
           </div>
-        </div>
-
-        <div class="row mt-12" style="gap:6px">
-          <small style="font-weight:700">Saved Travel Days (${D.esc(emp.name)}):</small>
-          ${recentDates.map(dt => `
-            <button type="button" class="btn-sm ${dt === selDate ? 'btn-red' : ''}" onclick="IKAN_APP.setFilter('liveDate','${dt}')">${dt === D.todayIso() ? 'Today' : D.fmtDate(dt)}</button>
-          `).join('')}
         </div>
       </div>
 
@@ -821,46 +886,49 @@
         <div class="kpi-card"><span class="kpi-label">Field Trips</span><span class="kpi-val">${route.att ? (route.att.fieldTrips || []).length : 0}</span><span class="kpi-sub">${route.att ? `Shift ${route.att.startTime} – ${route.att.endTime || 'Active'}` : 'Historical visit route'}</span></div>
       </div>
 
-      <!-- Interactive OpenStreetMap Full-Day Route Polyline + Chronological Travel Log -->
+      <!-- Interactive OpenStreetMap Full-Day Route Polyline + Travel Calendar + Chronological Travel Log -->
       <div class="grid-asymmetric mb-16">
         <div class="card">
           <div class="between mb-12">
             <div><h3>${D.esc(emp.name)}’s Travel Path — ${D.fmtDate(selDate)}</h3><small>Green circle: IKAN ${Number(st.settings.geofenceRadiusM || 50)}m Office · Blue line: Real road route · Numbered pins: Stops · ▶ Play Route below</small></div>
             <a class="btn-sm" target="_blank" rel="noreferrer" href="${D.esc(st.settings.officeMapsUrl)}">Google Maps ↗</a>
           </div>
-          ${renderStreetMapSlot('live-track-map', mapPins, 380, true)}
+          ${renderStreetMapSlot('live-track-map', mapPins, 460, true)}
         </div>
 
-        <div class="card stack" style="align-content:start;max-height:470px;overflow-y:auto">
-          <div class="between">
-            <h3>Chronological Day Travel Log (${route.trail.length})</h3>
-            <div class="row" style="gap:6px">
-              ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.openEditRoutePointModal('${D.esc(emp.id)}','${D.esc(selDate)}','new','')">+ Add Location</button>` : `<small>${D.fmtDate(selDate)}</small>`}
+        <div class="stack" style="gap:12px">
+          ${renderTravelCalendar(emp.id, selDate, 'liveDate', 'liveCalYm', ctx)}
+          <div class="card stack" style="align-content:start;max-height:270px;overflow-y:auto">
+            <div class="between">
+              <h3>Chronological Day Travel Log (${route.trail.length})</h3>
+              <div class="row" style="gap:6px">
+                ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.openEditRoutePointModal('${D.esc(emp.id)}','${D.esc(selDate)}','new','')">+ Add Location</button>` : `<small>${D.fmtDate(selDate)}</small>`}
+              </div>
             </div>
+            ${route.trail.length ? `
+              <div class="timeline">
+                ${route.trail.map((pt, i) => `
+                  <div class="timeline-row">
+                    <span class="timeline-time">${D.esc(pt.time || '#' + (i + 1))}</span>
+                    <span class="dot ${pt.kind === 'visit' ? 'dot-blue' : (pt.insideOffice ? 'dot-green' : 'dot-amber')}"></span>
+                    <div>
+                      <strong>${D.esc(pt.label)}</strong>
+                      <small class="place-name" data-lat="${pt.lat}" data-lng="${pt.lng}" style="display:block;color:var(--navy-800);font-weight:600">📍 ${D.esc(pt.placeName || getCachedPlaceName(pt.lat, pt.lng) || 'Loading place name…')}</small>
+                      <small style="display:block;font-size:11px">${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}${pt.acc ? ' · ±' + pt.acc + 'm' : ''}</small>
+                    </div>
+                    <div class="row" style="gap:4px">
+                      <a class="btn-sm" target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${pt.lat},${pt.lng}">Map ↗</a>
+                      ${ctx.user.role === 'admin' ? (
+                        pt.kind === 'visit'
+                          ? `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditVisitModal('${D.esc(pt.recordId)}')">Edit</button>`
+                          : `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditRoutePointModal('${D.esc(emp.id)}','${D.esc(selDate)}','${pt.kind}','${pt.kind === 'route' ? pt.routeIdx : D.esc(pt.id)}')">Edit</button>`
+                      ) : ''}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : `<p class="muted" style="padding:14px 0">No GPS route saved for ${D.esc(emp.name)} on ${D.fmtDate(selDate)}. Click any <strong style="color:#15803d">green date</strong> in the calendar above${ctx.user.role === 'admin' ? ' or click <strong>+ Add Location</strong>' : ''}.</p>`}
           </div>
-          ${route.trail.length ? `
-            <div class="timeline">
-              ${route.trail.map((pt, i) => `
-                <div class="timeline-row">
-                  <span class="timeline-time">${D.esc(pt.time || '#' + (i + 1))}</span>
-                  <span class="dot ${pt.kind === 'visit' ? 'dot-blue' : (pt.insideOffice ? 'dot-green' : 'dot-amber')}"></span>
-                  <div>
-                    <strong>${D.esc(pt.label)}</strong>
-                    <small class="place-name" data-lat="${pt.lat}" data-lng="${pt.lng}" style="display:block;color:var(--navy-800);font-weight:600">📍 ${D.esc(pt.placeName || getCachedPlaceName(pt.lat, pt.lng) || 'Loading place name…')}</small>
-                    <small style="display:block;font-size:11px">${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}${pt.acc ? ' · ±' + pt.acc + 'm' : ''}</small>
-                  </div>
-                  <div class="row" style="gap:4px">
-                    <a class="btn-sm" target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${pt.lat},${pt.lng}">Map ↗</a>
-                    ${ctx.user.role === 'admin' ? (
-                      pt.kind === 'visit'
-                        ? `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditVisitModal('${D.esc(pt.recordId)}')">Edit</button>`
-                        : `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openEditRoutePointModal('${D.esc(emp.id)}','${D.esc(selDate)}','${pt.kind}','${pt.kind === 'route' ? pt.routeIdx : D.esc(pt.id)}')">Edit</button>`
-                    ) : ''}
-                  </div>
-                </div>
-              `).join('')}
-            </div>
-          ` : `<p class="muted" style="padding:20px 0">No GPS route saved for ${D.esc(emp.name)} on ${D.fmtDate(selDate)}. Select one of the <strong>Saved Travel Days</strong> chips above${ctx.user.role === 'admin' ? ' or click <strong>+ Add Location</strong>' : ''}.</p>`}
         </div>
       </div>
 
@@ -1017,7 +1085,7 @@
                     <td>${D.fmtDuration(tr.returnTime ? tr.durationMins : D.minsBetween(tr.departTime, D.nowTimeHm()))}</td>
                     <td>${((tr.distanceM || 0) / 1000).toFixed(2)} km</td>
                     <td><span class="badge badge-green">${tr.visitsCount}</span></td>
-                    <td><button type="button" class="btn-sm btn-red" onclick="IKAN_APP.setFilter('liveEmpFilter','${tr.empId}');IKAN_APP.setFilter('liveDate','${tr.date}');IKAN_APP.nav('live')">▶ Replay</button></td>
+                    <td><button type="button" class="btn-sm btn-red" onclick="IKAN_APP.setFilter('liveEmpFilter','${tr.empId}');IKAN_MGMT.selectTravelCalDate('liveDate','liveCalYm','${tr.date}');IKAN_APP.nav('live')">▶ Replay</button></td>
                     ${ctx.user.role === 'admin' ? `<td><button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditFieldTripModal('${D.esc(tr.attId)}',${tr.tripIdx})">Edit</button></td>` : ''}
                   </tr>
                 `).join('') || `<tr><td colspan="${ctx.user.role === 'admin' ? 10 : 9}" class="muted">No live geofence trips recorded yet today. Live trips open automatically when an employee taps <strong>Start Work</strong> and leaves the ${Number(st.settings.geofenceRadiusM || 50)}m IKAN office geofence.</td></tr>`}
@@ -1041,7 +1109,7 @@
                     <td>${d.visits.slice(0, 3).map(v => D.esc(v.companyName)).join(' · ')}${d.visits.length > 3 ? ` <span class="muted">+${d.visits.length - 3} more</span>` : ''}</td>
                     <td><span class="badge badge-blue">${d.visits.length}</span></td>
                     <td style="white-space:nowrap">${d.estKm} km</td>
-                    <td><button type="button" class="btn-sm btn-red" onclick="IKAN_APP.setFilter('liveEmpFilter','${d.empId}');IKAN_APP.setFilter('liveDate','${d.date}');IKAN_APP.nav('live')">▶ Replay Route</button></td>
+                    <td><button type="button" class="btn-sm btn-red" onclick="IKAN_APP.setFilter('liveEmpFilter','${d.empId}');IKAN_MGMT.selectTravelCalDate('liveDate','liveCalYm','${d.date}');IKAN_APP.nav('live')">▶ Replay Route</button></td>
                   </tr>
                 `).join('') || `<tr><td colspan="6" class="muted">No geolocated field visits found for this filter.</td></tr>`}
               </tbody>
@@ -3226,7 +3294,7 @@
     deleteGpsLog, openEditFieldTripModal, saveEditedFieldTrip, deleteFieldTrip,
     openEditReviewModal, saveEditedReview, deleteReview,
     openEditLeaveModal, saveEditedLeave, deleteLeave, openEditTvModal, saveTvSettings,
-    mountLeafletMaps, toggleRoutePlayback, cyclePlaybackSpeed, resetRoutePlayback, scrubRoutePlayback, exportDayRouteCsv, renderProductsLibrary, addProduct, addProductDoc, openEditProductModal, saveEditedProduct, deleteProduct,
+    mountLeafletMaps, toggleRoutePlayback, cyclePlaybackSpeed, resetRoutePlayback, scrubRoutePlayback, shiftTravelCalMonth, selectTravelCalDate, exportDayRouteCsv, renderProductsLibrary, addProduct, addProductDoc, openEditProductModal, saveEditedProduct, deleteProduct,
     renderIndividualChats, sendChatMessage, deleteChatMessage, clearChatThread,
     openEditRoutePointModal, saveRoutePoint, deleteRoutePoint, importBackupJson
   };
