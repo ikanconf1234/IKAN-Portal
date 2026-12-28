@@ -66,7 +66,7 @@
       { id: 'live', label: 'Live Map & Routes', pages: ['live', 'trips'], subs: [['live', 'Full-Day Route Map'], ['trips', 'Field Trips Log']] },
       { id: 'profiles', label: 'Team & Attendance', badge: pendLeave || '', pages: ['profiles', 'attendance', 'leave'], subs: [['profiles', 'Employee Profiles'], ['attendance', 'Attendance Analytics'], ['leave', 'Leave & Vacation']] },
       { id: 'visits', label: 'Visits & Sales', pages: ['visits', 'sales', 'customers', 'accounts'], subs: [['visits', 'Visit Reports'], ['sales', 'Sales Performance'], ['customers', 'Customer Database'], ['accounts', 'Accounts Uploads']] },
-      { id: 'tasks', label: 'Work & Tools', badge: openTasks || '', pages: ['tasks', 'reviews', 'chat'], subs: [['tasks', 'Task Management'], ['reviews', 'Sales Meeting Review'], ['chat', 'Individual Chats']] },
+      { id: 'tasks', label: 'Tasks & Chat', badge: openTasks || '', pages: ['tasks', 'chat'], subs: [['tasks', 'Task Management'], ['chat', 'Individual Chats']] },
       { id: 'tv', label: 'Office TV', pages: ['tv'] }
     ];
     if (user.role === 'admin') groups.push({ id: 'settings', label: 'Settings', pages: ['settings'] });
@@ -89,7 +89,7 @@
       case 'customers': return M.renderCustomerDatabase(CTX);
       case 'sales': return u.role === 'salesperson' ? S.renderSalesHome(CTX) : M.renderSalesPerformance(CTX);
       case 'tasks': return M.renderTasksView(CTX);
-      case 'reviews': return M.renderSalesMeetingReview(CTX);
+      case 'reviews': return M.renderTasksView(CTX);
       case 'products': return M.renderTasksView(CTX);
       case 'chat': return M.renderIndividualChats(CTX);
       case 'settings': return M.renderAdminSettings(CTX);
