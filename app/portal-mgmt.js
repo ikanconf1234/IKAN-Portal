@@ -89,7 +89,6 @@
               ? `<button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.toggleDemoMode()">✖ Exit Demo</button>`
               : `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.toggleDemoMode()">🎬 Full Demo (All 3)</button>`}
             ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.nav('settings')">Settings</button>` : ''}
-            <button type="button" class="btn-sm" onclick="IKAN_APP.nav('tv')">Office TV</button>
           </div>
         </div>
       </div>

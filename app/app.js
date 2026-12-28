@@ -66,8 +66,7 @@
       { id: 'live', label: 'Live Map & Routes', pages: ['live', 'trips'], subs: [['live', 'Full-Day Route Map'], ['trips', 'Field Trips Log']] },
       { id: 'profiles', label: 'Team & Attendance', badge: pendLeave || '', pages: ['profiles', 'attendance', 'leave'], subs: [['profiles', 'Employee Profiles'], ['attendance', 'Attendance Analytics'], ['leave', 'Leave & Vacation']] },
       { id: 'visits', label: 'Visits & Sales', pages: ['visits', 'sales', 'customers', 'accounts'], subs: [['visits', 'Visit Reports'], ['sales', 'Sales Performance'], ['customers', 'Customer Database'], ['accounts', 'Accounts Uploads']] },
-      { id: 'tasks', label: 'Tasks & Chat', badge: openTasks || '', pages: ['tasks', 'chat'], subs: [['tasks', 'Task Management'], ['chat', 'Individual Chats']] },
-      { id: 'tv', label: 'Office TV', pages: ['tv'] }
+      { id: 'tasks', label: 'Tasks & Chat', badge: openTasks || '', pages: ['tasks', 'chat'], subs: [['tasks', 'Task Management'], ['chat', 'Individual Chats']] }
     ];
     if (user.role === 'admin') groups.push({ id: 'settings', label: 'Settings', pages: ['settings'] });
     return groups;
