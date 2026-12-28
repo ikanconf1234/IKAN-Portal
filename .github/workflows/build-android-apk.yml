@@ -1,0 +1,125 @@
+name: Build IKAN Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/**'
+      - 'sales/**'
+      - 'management/**'
+      - 'accounts/**'
+      - '.github/workflows/build-android-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout IKAN-Portal
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Prepare Capacitor Android Project
+        run: |
+          mkdir -p _mob/www
+          cp -r app sales management accounts tv index.html manifest.json _mob/www/
+          cd _mob
+          cat << 'EOF' > package.json
+          {
+            "name": "ikan-portal-mobile",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/core": "6.2.0",
+              "@capacitor/android": "6.2.0",
+              "@capacitor-community/background-geolocation": "1.2.26"
+            },
+            "devDependencies": {
+              "@capacitor/cli": "6.2.0"
+            }
+          }
+          EOF
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.ikaninc.portal",
+            "appName": "IKAN Portal",
+            "webDir": "www",
+            "android": {
+              "backgroundColor": "#0b1f34"
+            }
+          }
+          EOF
+          npm install --no-audit --no-fund
+          npx cap add android
+          npx cap sync android
+
+      - name: Configure Background GPS Permissions & IKAN App Icon
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          import shutil
+
+          manifest = Path("_mob/android/app/src/main/AndroidManifest.xml")
+          txt = manifest.read_text(encoding="utf-8")
+          perms = """    <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+              <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-feature android:name="android.hardware.location.gps" android:required="false" />"""
+          txt = txt.replace('    <uses-permission android:name="android.permission.INTERNET" />', perms)
+          manifest.write_text(txt, encoding="utf-8")
+
+          res = Path("_mob/android/app/src/main/res")
+          anydpi = res / "mipmap-anydpi-v26"
+          if anydpi.exists():
+              shutil.rmtree(anydpi)
+
+          icon_src = Path("app/icon-512.png")
+          if icon_src.exists():
+              for d in res.glob("mipmap-*"):
+                  if d.is_dir():
+                      shutil.copy2(icon_src, d / "ic_launcher.png")
+                      shutil.copy2(icon_src, d / "ic_launcher_round.png")
+                      shutil.copy2(icon_src, d / "ic_launcher_foreground.png")
+          print("AndroidManifest.xml & IKAN icons configured!")
+          PY
+
+      - name: Compile Android APK
+        run: |
+          cd _mob/android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../../IKAN-Portal-Android.apk
+          ls -lh ../../IKAN-Portal-Android.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IKAN-Portal-Android-APK
+          path: IKAN-Portal-Android.apk
+
+      - name: Publish Direct Download Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest-android >/dev/null 2>&1; then
+            gh release upload latest-android IKAN-Portal-Android.apk --clobber
+          else
+            gh release create latest-android IKAN-Portal-Android.apk --title "IKAN Portal Android App (APK)" --notes "Direct installable Android APK for IKAN Sales & Employee Management (includes 50m office geofence & locked-screen background GPS)."
+          fi
