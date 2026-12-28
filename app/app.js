@@ -47,8 +47,7 @@
 
     if (D.PORTAL_MODE === 'accounts' || user.role === 'accounts') {
       return [
-        { id: 'accounts', label: 'Excel Sales Upload', pages: ['accounts'] },
-        { id: 'sales', label: 'Sales Performance', pages: ['sales'] }
+        { id: 'accounts', label: 'Excel Sales Upload', pages: ['accounts'] }
       ];
     }
 
@@ -87,7 +86,7 @@
       case 'visits': return M.renderVisitReports(CTX);
       case 'clients': return M.renderCustomerDatabase(CTX);
       case 'customers': return M.renderCustomerDatabase(CTX);
-      case 'sales': return u.role === 'salesperson' ? S.renderSalesHome(CTX) : M.renderSalesPerformance(CTX);
+      case 'sales': return u.role === 'salesperson' ? S.renderSalesHome(CTX) : (u.role === 'accounts' ? A.renderAccountsPortal(CTX) : M.renderSalesPerformance(CTX));
       case 'tasks': return M.renderTasksView(CTX);
       case 'reviews': return M.renderTasksView(CTX);
       case 'products': return M.renderTasksView(CTX);
