@@ -1050,14 +1050,28 @@
 
     // Group real recorded geolocated customer visits by (employee + date) so Field Trips Log shows full historical field travel days
     const oLat = Number(st.settings.officeLat || 25.1080264), oLng = Number(st.settings.officeLng || 55.2265437);
+    const fMonth = ctx.tripMonthFilter || 'all';
+    const fFrom = ctx.tripFrom || '';
+    const fTo = ctx.tripTo || '';
+    const fSort = ctx.tripSort || 'newest';
     const dayMap = new Map();
+    const monthSet = new Set();
     st.visits.forEach(v => {
       if (v.archivedEmployee || !v.latitude || !v.longitude) return;
       if (fEmp !== 'all' && v.salespersonId !== fEmp) return;
+      if (v.date && v.date.length >= 7) monthSet.add(v.date.slice(0, 7));
+      if (fMonth !== 'all' && !(v.date || '').startsWith(fMonth)) return;
+      if (fFrom && v.date < fFrom) return;
+      if (fTo && v.date > fTo) return;
       const k = v.date + '|' + v.salespersonId;
       if (!dayMap.has(k)) dayMap.set(k, { date: v.date, empId: v.salespersonId, empName: v.salespersonName, visits: [] });
       dayMap.get(k).visits.push(v);
     });
+    const availMonths = [...monthSet].sort((a, b) => b.localeCompare(a));
+    const fmtYm = ym => {
+      const [y, m] = ym.split('-').map(Number);
+      return (D.MONTHS[m - 1] || ym) + ' ' + y;
+    };
     const histDays = [...dayMap.values()].map(d => {
       let distM = 0, pLat = oLat, pLng = oLng;
       d.visits.forEach(v => {
@@ -1069,57 +1083,97 @@
         }
       });
       return { ...d, estKm: (distM / 1000).toFixed(1) };
-    }).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60);
+    }).sort((a, b) => fSort === 'oldest' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date));
+    const hasFilter = fMonth !== 'all' || Boolean(fFrom) || Boolean(fTo);
 
     return `
       <div class="stack">
-        <div class="card">
-          <div class="between mb-12">
-            <div><h2>Live Automatic Geofence Field Trips (${trips.length})</h2><small>Created automatically when an employee leaves the ${Number(st.settings.geofenceRadiusM || 50)}m IKAN office boundary and closed on return</small></div>
+        ${trips.length ? `
+          <div class="card">
+            <div class="between mb-12">
+              <div><h2>Live Automatic Geofence Field Trips (${trips.length})</h2><small>Created automatically when an employee leaves the ${Number(st.settings.geofenceRadiusM || 50)}m IKAN office boundary and closed on return</small></div>
+              <div class="row" style="gap:6px">
+                <button type="button" class="btn-sm ${fEmp === 'all' ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('tripEmpFilter','all')">All Team</button>
+                ${emps.map(e => `<button type="button" class="btn-sm ${fEmp === e.id ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('tripEmpFilter','${e.id}')">${D.esc(e.name)}</button>`).join('')}
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Date</th><th>Employee</th><th>Trip #</th><th>Office Departure</th><th>Office Return</th><th>Duration</th><th>Est. Distance</th><th>Meetings</th><th>Route</th>${ctx.user.role === 'admin' ? '<th>Admin</th>' : ''}</tr></thead>
+                <tbody>
+                  ${trips.map(tr => `
+                    <tr>
+                      <td>${D.fmtDate(tr.date)}</td>
+                      <td><div class="row" style="gap:7px">${S.avatarHtml(tr.empId, 'avatar-sm')}<strong>${D.esc(tr.empName)}</strong></div></td>
+                      <td><strong>FIELD TRIP ${String(tr.tripNumber).padStart(2, '0')}</strong></td>
+                      <td>${D.esc(tr.departTime)}</td>
+                      <td>${tr.returnTime ? D.esc(tr.returnTime) : '<span class="badge badge-blue">In Field</span>'}</td>
+                      <td>${D.fmtDuration(tr.returnTime ? tr.durationMins : D.minsBetween(tr.departTime, D.nowTimeHm()))}</td>
+                      <td>${((tr.distanceM || 0) / 1000).toFixed(2)} km</td>
+                      <td><span class="badge badge-green">${tr.visitsCount}</span></td>
+                      <td><button type="button" class="btn-sm btn-red" onclick="IKAN_APP.setFilter('liveEmpFilter','${tr.empId}');IKAN_MGMT.selectTravelCalDate('liveDate','liveCalYm','${tr.date}');IKAN_APP.nav('live')">▶ Replay</button></td>
+                      ${ctx.user.role === 'admin' ? `<td><button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditFieldTripModal('${D.esc(tr.attId)}',${tr.tripIdx})">Edit</button></td>` : ''}
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : `
+          <div class="card between" style="padding:13px 16px;background:#f8fbff">
+            <div class="row" style="gap:8px">
+              <span class="dot dot-green"></span>
+              <span style="font-size:13px"><strong>50m Office Geofence Ready:</strong> No employee is outside the ${Number(st.settings.geofenceRadiusM || 50)}m IKAN office on a live trip right now — live trips open automatically once an employee taps <strong>Start Work</strong> and leaves the office.</span>
+            </div>
             <div class="row" style="gap:6px">
               <button type="button" class="btn-sm ${fEmp === 'all' ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('tripEmpFilter','all')">All Team</button>
               ${emps.map(e => `<button type="button" class="btn-sm ${fEmp === e.id ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('tripEmpFilter','${e.id}')">${D.esc(e.name)}</button>`).join('')}
             </div>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Date</th><th>Employee</th><th>Trip #</th><th>Office Departure</th><th>Office Return</th><th>Duration</th><th>Est. Distance</th><th>Meetings</th><th>Route</th>${ctx.user.role === 'admin' ? '<th>Admin</th>' : ''}</tr></thead>
-              <tbody>
-                ${trips.map(tr => `
-                  <tr>
-                    <td>${D.fmtDate(tr.date)}</td>
-                    <td><div class="row" style="gap:7px">${S.avatarHtml(tr.empId, 'avatar-sm')}<strong>${D.esc(tr.empName)}</strong></div></td>
-                    <td><strong>FIELD TRIP ${String(tr.tripNumber).padStart(2, '0')}</strong></td>
-                    <td>${D.esc(tr.departTime)}</td>
-                    <td>${tr.returnTime ? D.esc(tr.returnTime) : '<span class="badge badge-blue">In Field</span>'}</td>
-                    <td>${D.fmtDuration(tr.returnTime ? tr.durationMins : D.minsBetween(tr.departTime, D.nowTimeHm()))}</td>
-                    <td>${((tr.distanceM || 0) / 1000).toFixed(2)} km</td>
-                    <td><span class="badge badge-green">${tr.visitsCount}</span></td>
-                    <td><button type="button" class="btn-sm btn-red" onclick="IKAN_APP.setFilter('liveEmpFilter','${tr.empId}');IKAN_MGMT.selectTravelCalDate('liveDate','liveCalYm','${tr.date}');IKAN_APP.nav('live')">▶ Replay</button></td>
-                    ${ctx.user.role === 'admin' ? `<td><button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditFieldTripModal('${D.esc(tr.attId)}',${tr.tripIdx})">Edit</button></td>` : ''}
-                  </tr>
-                `).join('') || `<tr><td colspan="${ctx.user.role === 'admin' ? 10 : 9}" class="muted">No live geofence trips recorded yet today. Live trips open automatically when an employee taps <strong>Start Work</strong> and leaves the ${Number(st.settings.geofenceRadiusM || 50)}m IKAN office geofence.</td></tr>`}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        `}
 
         <div class="card">
-          <div class="between mb-12">
-            <div><h2>Recorded Field Travel Days (${histDays.length})</h2><small>Real recorded customer-visit field days — click <strong>▶ Replay Route</strong> on any day to watch their Dubai road route</small></div>
+          <div class="between mb-12" style="gap:10px">
+            <div>
+              <h2>Recorded Field Travel Days (${histDays.length})</h2>
+              <small>Click any row or button to open on <strong>Live Map &amp; Routes</strong> or <strong>Dashboard</strong></small>
+            </div>
+            <div class="row" style="gap:6px">
+              <button type="button" class="btn-sm ${fSort !== 'oldest' ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('tripSort','newest')">Latest First ↓</button>
+              <button type="button" class="btn-sm ${fSort === 'oldest' ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('tripSort','oldest')">Oldest First ↑</button>
+            </div>
           </div>
+
+          <div class="row mb-12" style="gap:8px;padding:10px 12px;background:#f6f9fc;border:1px solid var(--border);border-radius:10px">
+            <label style="font-size:12px;font-weight:700;color:var(--muted)">Month:</label>
+            <select style="padding:6px 10px;font-size:12.5px" onchange="IKAN_APP.setFilter('tripMonthFilter', this.value)">
+              <option value="all" ${fMonth === 'all' ? 'selected' : ''}>All Months</option>
+              ${availMonths.map(ym => `<option value="${ym}" ${fMonth === ym ? 'selected' : ''}>${D.esc(fmtYm(ym))}</option>`).join('')}
+            </select>
+            <label style="font-size:12px;font-weight:700;color:var(--muted);margin-left:6px">From:</label>
+            <input type="date" value="${D.esc(fFrom)}" style="padding:5px 9px;font-size:12.5px" onchange="IKAN_APP.setFilter('tripFrom', this.value)">
+            <label style="font-size:12px;font-weight:700;color:var(--muted)">To:</label>
+            <input type="date" value="${D.esc(fTo)}" style="padding:5px 9px;font-size:12.5px" onchange="IKAN_APP.setFilter('tripTo', this.value)">
+            ${hasFilter ? `<button type="button" class="btn-sm" onclick="IKAN_APP.setFilter('tripMonthFilter','all');IKAN_APP.setFilter('tripFrom','');IKAN_APP.setFilter('tripTo','')">Clear Filters</button>` : ''}
+          </div>
+
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Date</th><th>Employee</th><th>Customer Locations Visited</th><th>Visits</th><th>Est. Travel</th><th>Playback</th></tr></thead>
+              <thead><tr><th>Date</th><th>Employee</th><th>Customer Locations Visited</th><th>Visits</th><th>Est. Travel</th><th>Open In</th></tr></thead>
               <tbody>
                 ${histDays.map(d => `
-                  <tr>
+                  <tr style="cursor:pointer" onclick="IKAN_APP.setFilter('liveEmpFilter','${d.empId}');IKAN_MGMT.selectTravelCalDate('liveDate','liveCalYm','${d.date}');IKAN_APP.nav('live')">
                     <td style="white-space:nowrap"><strong>${D.fmtDate(d.date)}</strong></td>
                     <td><div class="row" style="gap:7px">${S.avatarHtml(d.empId, 'avatar-sm')}<strong>${D.esc(d.empName)}</strong></div></td>
                     <td>${d.visits.slice(0, 3).map(v => D.esc(v.companyName)).join(' · ')}${d.visits.length > 3 ? ` <span class="muted">+${d.visits.length - 3} more</span>` : ''}</td>
                     <td><span class="badge badge-blue">${d.visits.length}</span></td>
                     <td style="white-space:nowrap">${d.estKm} km</td>
-                    <td><button type="button" class="btn-sm btn-red" onclick="IKAN_APP.setFilter('liveEmpFilter','${d.empId}');IKAN_MGMT.selectTravelCalDate('liveDate','liveCalYm','${d.date}');IKAN_APP.nav('live')">▶ Replay Route</button></td>
+                    <td onclick="event.stopPropagation()">
+                      <div class="row" style="gap:5px;flex-wrap:nowrap">
+                        <button type="button" class="btn-sm btn-red" onclick="IKAN_APP.setFilter('liveEmpFilter','${d.empId}');IKAN_MGMT.selectTravelCalDate('liveDate','liveCalYm','${d.date}');IKAN_APP.nav('live')">▶ Map</button>
+                        <button type="button" class="btn-sm" onclick="IKAN_APP.setFilter('dashFocus','${d.empId}');IKAN_MGMT.selectTravelCalDate('dashDate','dashCalYm','${d.date}');IKAN_APP.nav('overview')">Dashboard</button>
+                      </div>
+                    </td>
                   </tr>
                 `).join('') || `<tr><td colspan="6" class="muted">No geolocated field visits found for this filter.</td></tr>`}
               </tbody>
