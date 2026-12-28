@@ -1344,11 +1344,34 @@
     const canBulk = ['admin', 'manager', 'accounts'].includes(ctx.user.role);
     const emps = D.getActiveEmployees();
     const q = (ctx.custSearch || '').trim().toLowerCase();
-    const fRep = ctx.custRepFilter || 'all';
-    const list = (st.customers || []).filter(c => {
-      if (fRep !== 'all' && (c.assignedTo || '').toLowerCase() !== fRep.toLowerCase()) return false;
+
+    // Build exact salesperson ownership lookup from both explicit assignedTo AND real visit history (so existing cloud records match immediately!)
+    const visitRepsByComp = new Map();
+    (st.visits || []).forEach(v => {
+      if (v.archivedEmployee || !v.companyName || !v.salespersonId) return;
+      const k = v.companyName.trim().toLowerCase();
+      if (!visitRepsByComp.has(k)) visitRepsByComp.set(k, new Set());
+      visitRepsByComp.get(k).add(v.salespersonId.toLowerCase());
+    });
+    const getCustRepIds = c => {
+      const set = new Set();
+      if (c.assignedTo) set.add(String(c.assignedTo).trim().toLowerCase());
+      if (c.createdBy) {
+        const match = emps.find(e => e.id === String(c.createdBy).trim().toLowerCase() || e.name.toLowerCase() === String(c.createdBy).trim().toLowerCase());
+        if (match) set.add(match.id);
+      }
+      const vk = visitRepsByComp.get((c.companyName || '').trim().toLowerCase());
+      if (vk) vk.forEach(id => set.add(id));
+      return set;
+    };
+
+    const allCusts = st.customers || [];
+    const fRep = isStaff ? ctx.user.id : (ctx.custRepFilter || 'all');
+    const list = allCusts.filter(c => {
+      const reps = getCustRepIds(c);
+      if (fRep !== 'all' && !reps.has(fRep.toLowerCase())) return false;
       if (q) {
-        const hay = `${c.companyName} ${c.companyType} ${c.assignedTo || ''} ${(c.contacts || []).map(p => `${p.personName} ${p.contactNumber} ${p.emailId}`).join(' ')}`.toLowerCase();
+        const hay = `${c.companyName} ${c.companyType} ${(c.contacts || []).map(p => `${p.personName} ${p.contactNumber} ${p.emailId}`).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1358,8 +1381,8 @@
       <div class="card mb-16">
         <div class="between mb-12" style="gap:10px">
           <div>
-            <h2>Centralized Clients Database (${list.length} Companies)</h2>
-            <small>Auto-updated from Meeting Forms · Bulk-upload Adil, Ajay &amp; Jenny client lists via Excel/CSV anytime</small>
+            <h2>${isStaff ? `My Clients Directory (${list.length} Companies)` : `Centralized Clients Database (${list.length} Companies)`}</h2>
+            <small>${isStaff ? 'Your saved clients — auto-updated whenever you submit a meeting report or add a new client' : 'Auto-updated from Meeting Forms · Bulk-upload Adil, Ajay &amp; Jenny client lists via Excel/CSV anytime'}</small>
           </div>
           <div class="row" style="gap:6px">
             ${canBulk ? `
@@ -1372,10 +1395,15 @@
           </div>
         </div>
         <div class="between" style="gap:8px">
-          <div class="row" style="gap:6px">
-            <button type="button" class="btn-sm ${fRep === 'all' ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('custRepFilter','all')">All Clients</button>
-            ${emps.map(e => `<button type="button" class="btn-sm ${fRep === e.id ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('custRepFilter','${e.id}')">${D.esc(e.name)}</button>`).join('')}
-          </div>
+          ${!isStaff ? `
+            <div class="row" style="gap:6px">
+              <button type="button" class="btn-sm ${fRep === 'all' ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('custRepFilter','all')">All Clients (${allCusts.length})</button>
+              ${emps.map(e => {
+                const cnt = allCusts.filter(c => getCustRepIds(c).has(e.id)).length;
+                return `<button type="button" class="btn-sm ${fRep === e.id ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('custRepFilter','${e.id}')">${D.esc(e.name)} (${cnt})</button>`;
+              }).join('')}
+            </div>
+          ` : `<div></div>`}
           <input type="text" placeholder="Search company, contact, phone or email..." style="width:280px" value="${D.esc(ctx.custSearch || '')}" oninput="IKAN_APP.setFilter('custSearch', this.value, true)">
         </div>
       </div>
@@ -1383,23 +1411,24 @@
       <div class="card">
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Company Name</th><th>Company Type</th><th>Primary Contact</th><th>Phone / Email</th><th>Assigned</th><th>Visits</th>${ctx.user.role === 'admin' ? '<th>Admin</th>' : ''}</tr></thead>
+            <thead><tr><th>Company Name</th><th>Company Type</th><th>Primary Contact</th><th>Phone / Email</th>${!isStaff ? '<th>Salesperson</th>' : ''}<th>Visits</th>${ctx.user.role === 'admin' ? '<th>Admin</th>' : ''}</tr></thead>
             <tbody>
               ${list.slice(0, 150).map(c => {
                 const p = (c.contacts || [])[0];
-                const repObj = emps.find(e => e.id === c.assignedTo);
+                const repIds = [...getCustRepIds(c)];
+                const repNames = repIds.map(id => (emps.find(e => e.id === id) || {}).name).filter(Boolean);
                 return `
                   <tr>
                     <td><strong>${D.esc(c.companyName)}</strong>${(c.locations || []).length ? ` <a target="_blank" rel="noreferrer" style="font-size:11px" href="https://www.google.com/maps?q=${c.locations[0].lat},${c.locations[0].lng}">Pin ↗</a>` : ''}</td>
                     <td>${D.esc(c.companyType || '—')}</td>
                     <td>${p ? `${D.esc(p.personName)}${p.designation ? `<small style="display:block">${D.esc(p.designation)}</small>` : ''}` : '—'}</td>
                     <td><small style="display:block">${p && p.contactNumber ? D.esc((p.countryCode || '+971') + ' ' + p.contactNumber) : '—'}</small><small style="display:block">${p && p.emailId ? D.esc(p.emailId) : ''}</small></td>
-                    <td>${repObj ? `<span class="badge badge-slate">${D.esc(repObj.name)}</span>` : '<span class="muted">—</span>'}</td>
+                    ${!isStaff ? `<td>${repNames.length ? repNames.map(n => `<span class="badge badge-slate">${D.esc(n)}</span>`).join(' ') : '<span class="muted">—</span>'}</td>` : ''}
                     <td><span class="badge badge-blue">${c.visitCount || 0}</span></td>
                     ${ctx.user.role === 'admin' ? `<td><button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditCustomerModal('${D.esc(c.id)}')">Edit</button></td>` : ''}
                   </tr>
                 `;
-              }).join('') || `<tr><td colspan="${ctx.user.role === 'admin' ? 7 : 6}" class="muted">No clients match your search.</td></tr>`}
+              }).join('') || `<tr><td colspan="${(isStaff ? 5 : 6) + (ctx.user.role === 'admin' ? 1 : 0)}" class="muted">No clients match your search.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -1410,15 +1439,15 @@
   function openAddClientModal() {
     const u = global.IKAN_APP.getUser();
     if (!u) return;
+    const isStaff = u.role === 'salesperson';
     const st = D.getState();
     const emps = D.getActiveEmployees();
-    const defaultRep = u.role === 'salesperson' ? u.id : '';
     S.openModal('Add New Client', `
       <form onsubmit="IKAN_MGMT.saveQuickClient(event)">
         <div class="grid-2">
           <div class="field span-2"><label>Company / Client Name *</label><input name="companyName" required placeholder="e.g., Emaar Development PJSC"></div>
-          <div class="field"><label>Company Type</label><select name="companyType"><option value="">Select type</option>${(st.settings.companyTypes || []).map(t => `<option>${D.esc(t)}</option>`).join('')}</select></div>
-          <div class="field"><label>Assigned Salesperson</label><select name="assignedTo"><option value="">All / Shared</option>${emps.map(e => `<option value="${e.id}" ${e.id === defaultRep ? 'selected' : ''}>${D.esc(e.name)}</option>`).join('')}</select></div>
+          <div class="field ${isStaff ? 'span-2' : ''}"><label>Company Type</label><select name="companyType"><option value="">Select type</option>${(st.settings.companyTypes || []).map(t => `<option>${D.esc(t)}</option>`).join('')}</select></div>
+          ${!isStaff ? `<div class="field"><label>Assigned Salesperson</label><select name="assignedTo"><option value="">All / Shared</option>${emps.map(e => `<option value="${e.id}">${D.esc(e.name)}</option>`).join('')}</select></div>` : `<input type="hidden" name="assignedTo" value="${D.esc(u.id)}">`}
           <div class="field"><label>Contact Person</label><input name="personName" placeholder="Full name"></div>
           <div class="field"><label>Designation</label><input name="designation" placeholder="e.g., Procurement Manager"></div>
           <div class="field"><label>Phone Number</label><input name="contactNumber" placeholder="+971 5X XXX XXXX"></div>

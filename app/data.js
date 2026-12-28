@@ -241,6 +241,7 @@
           id: 'cust-' + key.replace(/[^a-z0-9]+/g, '').slice(0, 14) + '-' + Object.keys(map).length,
           companyName: v.companyName.trim(),
           companyType: v.companyType || '',
+          assignedTo: v.salespersonId || '',
           contacts: [],
           locations: [],
           createdBy: v.salespersonName,
