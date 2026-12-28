@@ -1359,7 +1359,7 @@
         <div class="between mb-12" style="gap:10px">
           <div>
             <h2>Centralized Clients Database (${list.length} Companies)</h2>
-            <small>Auto-updated from Meeting Forms &amp; Quotations · Bulk-upload Adil, Ajay &amp; Jenny client lists via Excel/CSV anytime</small>
+            <small>Auto-updated from Meeting Forms · Bulk-upload Adil, Ajay &amp; Jenny client lists via Excel/CSV anytime</small>
           </div>
           <div class="row" style="gap:6px">
             ${canBulk ? `
@@ -1383,7 +1383,7 @@
       <div class="card">
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Company Name</th><th>Company Type</th><th>Primary Contact</th><th>Phone / Email</th><th>Assigned</th><th>Visits</th><th>Action</th></tr></thead>
+            <thead><tr><th>Company Name</th><th>Company Type</th><th>Primary Contact</th><th>Phone / Email</th><th>Assigned</th><th>Visits</th>${ctx.user.role === 'admin' ? '<th>Admin</th>' : ''}</tr></thead>
             <tbody>
               ${list.slice(0, 150).map(c => {
                 const p = (c.contacts || [])[0];
@@ -1396,15 +1396,10 @@
                     <td><small style="display:block">${p && p.contactNumber ? D.esc((p.countryCode || '+971') + ' ' + p.contactNumber) : '—'}</small><small style="display:block">${p && p.emailId ? D.esc(p.emailId) : ''}</small></td>
                     <td>${repObj ? `<span class="badge badge-slate">${D.esc(repObj.name)}</span>` : '<span class="muted">—</span>'}</td>
                     <td><span class="badge badge-blue">${c.visitCount || 0}</span></td>
-                    <td>
-                      <div class="row" style="gap:5px;flex-wrap:nowrap">
-                        ${isStaff ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.setFilter('quotePrefillClient','${D.esc(c.companyName)}');IKAN_APP.nav('quotations')">Request Quote →</button>` : ''}
-                        ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditCustomerModal('${D.esc(c.id)}')">Edit</button>` : ''}
-                      </div>
-                    </td>
+                    ${ctx.user.role === 'admin' ? `<td><button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditCustomerModal('${D.esc(c.id)}')">Edit</button></td>` : ''}
                   </tr>
                 `;
-              }).join('') || `<tr><td colspan="7" class="muted">No clients match your search.</td></tr>`}
+              }).join('') || `<tr><td colspan="${ctx.user.role === 'admin' ? 7 : 6}" class="muted">No clients match your search.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -3683,35 +3678,19 @@
   function renderIndividualChats(ctx) {
     const st = D.getState();
     const isStaff = ctx.user.role === 'salesperson';
-    const isAccounts = ctx.user.role === 'accounts';
     const isOwnerReadOnly = ctx.user.role === 'owner';
     const activeEmps = D.getActiveEmployees();
-    const channel = isAccounts ? 'accounts' : (ctx.chatChannel === 'accounts' ? 'accounts' : 'management');
-    const storeKey = channel === 'accounts' ? 'accountsChats' : 'chats';
-    const store = st[storeKey] || {};
+    const store = st.chats || {};
     const focusId = isStaff ? ctx.user.id : (ctx.chatRep && activeEmps.some(e => e.id === ctx.chatRep) ? ctx.chatRep : activeEmps[0].id);
     const emp = activeEmps.find(e => e.id === focusId) || activeEmps[0];
     const msgs = store[emp.id] || [];
     const status = D.getEmployeeStatus(emp.id);
 
-    const channelBar = !isAccounts ? `
-      <div class="card mb-12" style="padding:10px 14px">
-        <div class="between" style="gap:8px">
-          <div class="row" style="gap:6px">
-            <button type="button" class="btn-sm ${channel === 'management' ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('chatChannel','management')">💬 ${isStaff ? 'Management Team' : 'Management ↔ Sales'}</button>
-            <button type="button" class="btn-sm ${channel === 'accounts' ? 'btn-green' : ''}" onclick="IKAN_APP.setFilter('chatChannel','accounts')">🧾 ${isStaff ? 'Accounts Dept (Quotes & LPO)' : 'Accounts ↔ Sales'}</button>
-          </div>
-          ${channel === 'accounts' ? `<button type="button" class="btn-sm" onclick="IKAN_APP.nav('quotations')">Open Quotations &amp; LPO →</button>` : ''}
-        </div>
-      </div>
-    ` : '';
-
     return `
-      ${channelBar}
       <div class="${isStaff ? '' : 'chat-shell'}">
         ${!isStaff ? `
           <div class="card chat-list" style="align-content:start">
-            <h3 class="mb-12">${channel === 'accounts' ? 'Sales Team (Accounts 1:1)' : 'Team Members (Private 1:1)'}</h3>
+            <h3 class="mb-12">Team Members (Private 1:1)</h3>
             ${activeEmps.map(r => {
               const rMsgs = store[r.id] || [];
               const last = rMsgs[rMsgs.length - 1];
@@ -3735,14 +3714,14 @@
         <div class="card chat-thread">
           <div class="between" style="padding-bottom:12px;border-bottom:1px solid var(--border)">
             <div class="row">
-              ${isStaff ? `<span class="avatar-initials" style="background:${channel === 'accounts' ? 'var(--green-600)' : 'var(--red-600)'}">${channel === 'accounts' ? 'AC' : 'MG'}</span>` : S.avatarHtml(emp.id, 'avatar')}
+              ${isStaff ? `<span class="avatar-initials">MG</span>` : S.avatarHtml(emp.id, 'avatar')}
               <div>
-                <strong>${isStaff ? (channel === 'accounts' ? 'Accounts Department (Shainy / Vijay)' : 'Management Team') : D.esc(emp.name)}</strong>
-                <small style="display:block">${channel === 'accounts' ? 'Private 1:1 Quotations, LPO &amp; Payment Terms thread' : (isStaff ? 'Private 1:1 thread with IKAN Management' : `Private 1:1 thread · ${D.esc(status.label)}`)}</small>
+                <strong>${isStaff ? 'Management Team' : D.esc(emp.name)}</strong>
+                <small style="display:block">${isStaff ? 'Private 1:1 thread with IKAN Management' : `Private 1:1 thread · ${D.esc(status.label)}`}</small>
               </div>
             </div>
             <div class="row" style="gap:8px">
-              ${ctx.user.role === 'admin' && msgs.length ? `<button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.clearChatThread('${D.esc(emp.id)}','${channel}')">Clear Chat</button>` : ''}
+              ${ctx.user.role === 'admin' && msgs.length ? `<button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.clearChatThread('${D.esc(emp.id)}','management')">Clear Chat</button>` : ''}
               <span class="badge ${status.badge}"><span class="dot ${status.dot}"></span>${D.esc(status.label)}</span>
             </div>
           </div>
@@ -3754,7 +3733,7 @@
                 <div class="chat-bubble ${isMine ? 'me' : 'them'}">
                   <div class="between" style="gap:8px;margin-bottom:2px">
                     <span style="font-weight:700;font-size:11px;opacity:0.75">${D.esc(m.senderName)}</span>
-                    ${ctx.user.role === 'admin' ? `<button type="button" style="border:0;background:transparent;color:inherit;opacity:0.7;padding:0 3px;font-size:11px" onclick="IKAN_MGMT.deleteChatMessage('${D.esc(emp.id)}','${D.esc(m.id)}','${channel}')">×</button>` : ''}
+                    ${ctx.user.role === 'admin' ? `<button type="button" style="border:0;background:transparent;color:inherit;opacity:0.7;padding:0 3px;font-size:11px" onclick="IKAN_MGMT.deleteChatMessage('${D.esc(emp.id)}','${D.esc(m.id)}','management')">×</button>` : ''}
                   </div>
                   <div>${D.esc(m.text)}</div>
                   <span class="chat-time">${D.esc(m.at)}</span>
@@ -3764,9 +3743,9 @@
           </div>
 
           ${!isOwnerReadOnly ? `
-            <form class="row" style="padding-top:12px;border-top:1px solid var(--border)" onsubmit="IKAN_MGMT.sendChatMessage(event,'${D.esc(emp.id)}','${channel}')">
-              <input name="text" required placeholder="${channel === 'accounts' ? 'Message Accounts about quotation, LPO or payment terms...' : 'Type a private message...'}" style="flex:1">
-              <button type="submit" class="${channel === 'accounts' ? 'btn-green' : 'btn-red'}">Send ➤</button>
+            <form class="row" style="padding-top:12px;border-top:1px solid var(--border)" onsubmit="IKAN_MGMT.sendChatMessage(event,'${D.esc(emp.id)}','management')">
+              <input name="text" required placeholder="Type a private message..." style="flex:1">
+              <button type="submit" class="btn-red">Send ➤</button>
             </form>
           ` : `<small class="muted">View-only access.</small>`}
         </div>
