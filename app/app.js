@@ -57,7 +57,7 @@
         { id: 'home', label: 'Home & Meeting Form', pages: ['home', 'meetings'] },
         { id: 'attendance', label: 'Attendance & Leave', pages: ['attendance', 'leave'], subs: [['attendance', 'My Attendance'], ['leave', 'Leave & Vacation']] },
         { id: 'visits', label: 'My Visit Reports', pages: ['visits'] },
-        { id: 'products', label: 'Products, Chat & Tasks', badge: openTasks || '', pages: ['products', 'chat', 'tasks'], subs: [['products', 'Products & TDS'], ['chat', 'My Chat'], ['tasks', 'My Tasks']] }
+        { id: 'tasks', label: 'Tasks & Chat', badge: openTasks || '', pages: ['tasks', 'chat'], subs: [['tasks', 'My Tasks'], ['chat', 'My Chat']] }
       ];
     }
 
@@ -90,7 +90,7 @@
       case 'sales': return u.role === 'salesperson' ? S.renderSalesHome(CTX) : M.renderSalesPerformance(CTX);
       case 'tasks': return M.renderTasksView(CTX);
       case 'reviews': return M.renderSalesMeetingReview(CTX);
-      case 'products': return M.renderProductsLibrary(CTX);
+      case 'products': return u.role === 'salesperson' ? M.renderTasksView(CTX) : M.renderProductsLibrary(CTX);
       case 'chat': return M.renderIndividualChats(CTX);
       case 'settings': return M.renderAdminSettings(CTX);
       default: return u.role === 'salesperson' ? S.renderSalesHome(CTX) : M.renderMgmtOverview(CTX);
