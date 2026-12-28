@@ -44,10 +44,15 @@
     const st = D.getState();
     const pendLeave = st.leaveRequests.filter(r => r.status === 'Pending').length;
     const openTasks = st.tasks.filter(t => !['Completed', 'Cancelled'].includes(t.status) && (user.role !== 'salesperson' || t.salespersonId === user.id)).length;
+    const quotes = st.quotations || [];
+    const accQuoteBadge = quotes.filter(q => q.status === 'Requested' || q.status === 'LPO Submitted').length;
+    const spQuoteBadge = quotes.filter(q => q.salespersonId === user.id && (q.status === 'Quotation Ready' || q.status === 'Clarification Needed')).length;
 
     if (D.PORTAL_MODE === 'accounts' || user.role === 'accounts') {
       return [
         { id: 'accounts', label: 'Excel Sales Upload', pages: ['accounts'] },
+        { id: 'quotations', label: 'Quotations & LPO', badge: accQuoteBadge || '', pages: ['quotations'] },
+        { id: 'chat', label: 'Sales Chat', pages: ['chat'] },
         { id: 'sales', label: 'Sales Performance', pages: ['sales'] }
       ];
     }
@@ -56,7 +61,8 @@
       return [
         { id: 'home', label: 'Home & Meeting Form', pages: ['home', 'meetings'] },
         { id: 'attendance', label: 'Attendance & Leave', pages: ['attendance', 'leave'], subs: [['attendance', 'My Attendance'], ['leave', 'Leave & Vacation']] },
-        { id: 'visits', label: 'My Visit Reports', pages: ['visits'] },
+        { id: 'quotations', label: 'Quotations & LPO', badge: spQuoteBadge || '', pages: ['quotations'] },
+        { id: 'visits', label: 'My Visits & Clients', pages: ['visits', 'clients'], subs: [['visits', 'My Visit Reports'], ['clients', 'Clients Directory']] },
         { id: 'tasks', label: 'Tasks & Chat', badge: openTasks || '', pages: ['tasks', 'chat'], subs: [['tasks', 'My Tasks'], ['chat', 'My Chat']] }
       ];
     }
@@ -65,7 +71,7 @@
       { id: 'overview', label: 'Dashboard', pages: ['overview'] },
       { id: 'live', label: 'Live Map & Routes', pages: ['live', 'trips'], subs: [['live', 'Full-Day Route Map'], ['trips', 'Field Trips Log']] },
       { id: 'profiles', label: 'Team & Attendance', badge: pendLeave || '', pages: ['profiles', 'attendance', 'leave'], subs: [['profiles', 'Employee Profiles'], ['attendance', 'Attendance Analytics'], ['leave', 'Leave & Vacation']] },
-      { id: 'visits', label: 'Visits & Sales', pages: ['visits', 'sales', 'customers', 'accounts'], subs: [['visits', 'Visit Reports'], ['sales', 'Sales Performance'], ['customers', 'Customer Database'], ['accounts', 'Accounts Uploads']] },
+      { id: 'visits', label: 'Visits & Sales', badge: accQuoteBadge || '', pages: ['visits', 'quotations', 'sales', 'customers', 'accounts'], subs: [['visits', 'Visit Reports'], ['quotations', 'Quotations & LPO'], ['sales', 'Sales Performance'], ['customers', 'Clients Database'], ['accounts', 'Accounts Uploads']] },
       { id: 'tasks', label: 'Tasks & Chat', badge: openTasks || '', pages: ['tasks', 'chat'], subs: [['tasks', 'Task Management'], ['chat', 'Individual Chats']] }
     ];
     if (user.role === 'admin') groups.push({ id: 'settings', label: 'Settings', pages: ['settings'] });
@@ -85,6 +91,8 @@
       case 'live': return M.renderLiveTracking(CTX);
       case 'trips': return M.renderFieldTrips(CTX);
       case 'visits': return M.renderVisitReports(CTX);
+      case 'quotations': return M.renderQuotationsView(CTX);
+      case 'clients': return M.renderCustomerDatabase(CTX);
       case 'customers': return M.renderCustomerDatabase(CTX);
       case 'sales': return u.role === 'salesperson' ? S.renderSalesHome(CTX) : M.renderSalesPerformance(CTX);
       case 'tasks': return M.renderTasksView(CTX);

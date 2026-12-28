@@ -1336,49 +1336,603 @@
   }
 
   // =========================================================
-  // SECTION 15 — CENTRALIZED CUSTOMER DATABASE
+  // SECTION 15 — CENTRALIZED CLIENTS DATABASE (Auto-Updated + Bulk Excel/CSV Upload)
   // =========================================================
   function renderCustomerDatabase(ctx) {
     const st = D.getState();
+    const isStaff = ctx.user.role === 'salesperson';
+    const canBulk = ['admin', 'manager', 'accounts'].includes(ctx.user.role);
+    const emps = D.getActiveEmployees();
     const q = (ctx.custSearch || '').trim().toLowerCase();
-    const list = (st.customers || []).filter(c => !q || `${c.companyName} ${c.companyType} ${(c.contacts || []).map(p => p.personName).join(' ')}`.toLowerCase().includes(q));
+    const fRep = ctx.custRepFilter || 'all';
+    const list = (st.customers || []).filter(c => {
+      if (fRep !== 'all' && (c.assignedTo || '').toLowerCase() !== fRep.toLowerCase()) return false;
+      if (q) {
+        const hay = `${c.companyName} ${c.companyType} ${c.assignedTo || ''} ${(c.contacts || []).map(p => `${p.personName} ${p.contactNumber} ${p.emailId}`).join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
 
     return `
       <div class="card mb-16">
-        <div class="between">
-          <div><h2>Centralized Customer Database (${list.length} Companies)</h2><small>Auto-populated from verified visits &amp; new meeting forms — zero duplicate records</small></div>
-          <div class="row">
-            <input type="text" placeholder="Search company or contact..." style="width:260px" value="${D.esc(ctx.custSearch || '')}" oninput="IKAN_APP.setFilter('custSearch', this.value, true)">
-            ${ctx.user.role === 'admin' ? `<button type="button" class="btn-primary btn-sm" onclick="IKAN_MGMT.openEditCustomerModal('')">+ Add Customer</button>` : ''}
+        <div class="between mb-12" style="gap:10px">
+          <div>
+            <h2>Centralized Clients Database (${list.length} Companies)</h2>
+            <small>Auto-updated from Meeting Forms &amp; Quotations · Bulk-upload Adil, Ajay &amp; Jenny client lists via Excel/CSV anytime</small>
           </div>
+          <div class="row" style="gap:6px">
+            ${canBulk ? `
+              <label class="btn-sm btn-green" style="cursor:pointer;display:inline-flex;align-items:center;gap:5px">
+                Upload Clients Excel / CSV
+                <input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="IKAN_MGMT.importClientsFile(this)">
+              </label>
+            ` : ''}
+            <button type="button" class="btn-primary btn-sm" onclick="IKAN_MGMT.openAddClientModal()">+ Add Client</button>
+          </div>
+        </div>
+        <div class="between" style="gap:8px">
+          <div class="row" style="gap:6px">
+            <button type="button" class="btn-sm ${fRep === 'all' ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('custRepFilter','all')">All Clients</button>
+            ${emps.map(e => `<button type="button" class="btn-sm ${fRep === e.id ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('custRepFilter','${e.id}')">${D.esc(e.name)}</button>`).join('')}
+          </div>
+          <input type="text" placeholder="Search company, contact, phone or email..." style="width:280px" value="${D.esc(ctx.custSearch || '')}" oninput="IKAN_APP.setFilter('custSearch', this.value, true)">
         </div>
       </div>
 
       <div class="card">
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Company Name</th><th>Company Type</th><th>Primary Contact</th><th>Saved Contacts</th><th>Visits</th><th>Last Visit</th><th>GPS Pins</th>${ctx.user.role === 'admin' ? '<th>Admin</th>' : ''}</tr></thead>
+            <thead><tr><th>Company Name</th><th>Company Type</th><th>Primary Contact</th><th>Phone / Email</th><th>Assigned</th><th>Visits</th><th>Action</th></tr></thead>
             <tbody>
-              ${list.slice(0, 120).map(c => {
+              ${list.slice(0, 150).map(c => {
                 const p = (c.contacts || [])[0];
+                const repObj = emps.find(e => e.id === c.assignedTo);
                 return `
                   <tr>
-                    <td><strong>${D.esc(c.companyName)}</strong></td>
+                    <td><strong>${D.esc(c.companyName)}</strong>${(c.locations || []).length ? ` <a target="_blank" rel="noreferrer" style="font-size:11px" href="https://www.google.com/maps?q=${c.locations[0].lat},${c.locations[0].lng}">Pin ↗</a>` : ''}</td>
                     <td>${D.esc(c.companyType || '—')}</td>
                     <td>${p ? `${D.esc(p.personName)}${p.designation ? `<small style="display:block">${D.esc(p.designation)}</small>` : ''}` : '—'}</td>
-                    <td>${(c.contacts || []).length}</td>
+                    <td><small style="display:block">${p && p.contactNumber ? D.esc((p.countryCode || '+971') + ' ' + p.contactNumber) : '—'}</small><small style="display:block">${p && p.emailId ? D.esc(p.emailId) : ''}</small></td>
+                    <td>${repObj ? `<span class="badge badge-slate">${D.esc(repObj.name)}</span>` : '<span class="muted">—</span>'}</td>
                     <td><span class="badge badge-blue">${c.visitCount || 0}</span></td>
-                    <td>${D.fmtDate(c.lastVisitDate)}</td>
-                    <td>${(c.locations || []).length ? `<a target="_blank" rel="noreferrer" href="https://www.google.com/maps?q=${c.locations[0].lat},${c.locations[0].lng}">${c.locations.length} pin(s) ↗</a>` : '—'}</td>
-                    ${ctx.user.role === 'admin' ? `<td><button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditCustomerModal('${D.esc(c.id)}')">Edit</button></td>` : ''}
+                    <td>
+                      <div class="row" style="gap:5px;flex-wrap:nowrap">
+                        ${isStaff ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_APP.setFilter('quotePrefillClient','${D.esc(c.companyName)}');IKAN_APP.nav('quotations')">Request Quote →</button>` : ''}
+                        ${ctx.user.role === 'admin' ? `<button type="button" class="btn-sm" onclick="IKAN_MGMT.openEditCustomerModal('${D.esc(c.id)}')">Edit</button>` : ''}
+                      </div>
+                    </td>
                   </tr>
                 `;
-              }).join('') || `<tr><td colspan="${ctx.user.role === 'admin' ? 8 : 7}" class="muted">No customers match your search.</td></tr>`}
+              }).join('') || `<tr><td colspan="7" class="muted">No clients match your search.</td></tr>`}
             </tbody>
           </table>
         </div>
       </div>
     `;
+  }
+
+  function openAddClientModal() {
+    const u = global.IKAN_APP.getUser();
+    if (!u) return;
+    const st = D.getState();
+    const emps = D.getActiveEmployees();
+    const defaultRep = u.role === 'salesperson' ? u.id : '';
+    S.openModal('Add New Client', `
+      <form onsubmit="IKAN_MGMT.saveQuickClient(event)">
+        <div class="grid-2">
+          <div class="field span-2"><label>Company / Client Name *</label><input name="companyName" required placeholder="e.g., Emaar Development PJSC"></div>
+          <div class="field"><label>Company Type</label><select name="companyType"><option value="">Select type</option>${(st.settings.companyTypes || []).map(t => `<option>${D.esc(t)}</option>`).join('')}</select></div>
+          <div class="field"><label>Assigned Salesperson</label><select name="assignedTo"><option value="">All / Shared</option>${emps.map(e => `<option value="${e.id}" ${e.id === defaultRep ? 'selected' : ''}>${D.esc(e.name)}</option>`).join('')}</select></div>
+          <div class="field"><label>Contact Person</label><input name="personName" placeholder="Full name"></div>
+          <div class="field"><label>Designation</label><input name="designation" placeholder="e.g., Procurement Manager"></div>
+          <div class="field"><label>Phone Number</label><input name="contactNumber" placeholder="+971 5X XXX XXXX"></div>
+          <div class="field"><label>Email Address</label><input type="email" name="emailId" placeholder="name@company.com"></div>
+        </div>
+        <div class="row mt-12" style="justify-content:flex-end">
+          <button type="submit" class="btn-green">Save Client</button>
+        </div>
+      </form>
+    `);
+  }
+
+  function saveQuickClient(e) {
+    e.preventDefault();
+    const u = global.IKAN_APP.getUser();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    const res = D.upsertCustomerRecord({
+      companyName: fd.companyName,
+      companyType: fd.companyType,
+      assignedTo: fd.assignedTo || (u && u.role === 'salesperson' ? u.id : ''),
+      personName: fd.personName,
+      designation: fd.designation,
+      contactNumber: fd.contactNumber,
+      emailId: fd.emailId,
+      createdBy: u ? u.name : 'User'
+    });
+    if (!res) return S.toast('Enter a valid company name.', true);
+    D.saveState(`${res.isNew ? 'Added' : 'Updated'} client (${res.cust.companyName})`, u ? (u.role === 'admin' ? 'admin' : u.name) : 'User');
+    document.getElementById('ikan-modal').close();
+    S.toast(res.isNew ? `Client "${res.cust.companyName}" added to Clients Database!` : `Updated existing client "${res.cust.companyName}" (no duplicate created).`);
+    global.IKAN_APP.render();
+  }
+
+  // Bulk Excel / CSV Client List Importer (supports single table OR multi-sheet Adil/Ajay/Jenny workbooks!)
+  function importClientsFile(input) {
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+    const u = global.IKAN_APP.getUser();
+    const emps = D.getActiveEmployees();
+    const matchRepId = raw => {
+      const s = String(raw || '').trim().toLowerCase();
+      if (!s) return '';
+      const found = emps.find(e => s.includes(e.name.toLowerCase()) || s === e.id);
+      return found ? found.id : '';
+    };
+    const processRows = (rows, sheetDefaultRep) => {
+      let added = 0, updated = 0;
+      if (!rows || !rows.length) return { added, updated };
+      // Find header row in first 6 rows
+      let hIdx = 0;
+      for (let i = 0; i < Math.min(6, rows.length); i++) {
+        const joined = rows[i].map(c => String(c || '').toLowerCase()).join(' ');
+        if (/company|client|customer|account name|party/.test(joined)) { hIdx = i; break; }
+      }
+      const headers = rows[hIdx].map(c => String(c || '').trim().toLowerCase());
+      const findCol = rx => headers.findIndex(h => rx.test(h));
+      let cComp = findCol(/company|client|customer|account name|party|firm/);
+      if (cComp < 0) cComp = 0;
+      const cType = findCol(/type|category|segment|sector|industry/);
+      const cPerson = findCol(/contact person|person|contact name|attention|attn|name$/);
+      const cDesig = findCol(/designation|title|position|role/);
+      const cPhone = findCol(/phone|mobile|tel|whatsapp|contact no|number/);
+      const cEmail = findCol(/email|e-mail|mail/);
+      const cRep = findCol(/sales|rep|assigned|owner|executive|staff/);
+
+      for (let r = hIdx + 1; r < rows.length; r++) {
+        const row = rows[r] || [];
+        const comp = String(row[cComp] || '').trim();
+        if (!comp || comp.length < 2 || /^(total|grand total|company|client name|customer name|s\.?no)/i.test(comp)) continue;
+        const rep = (cRep >= 0 ? matchRepId(row[cRep]) : '') || sheetDefaultRep;
+        const res = D.upsertCustomerRecord({
+          companyName: comp,
+          companyType: cType >= 0 ? row[cType] : '',
+          personName: (cPerson >= 0 && cPerson !== cComp) ? row[cPerson] : '',
+          designation: cDesig >= 0 ? row[cDesig] : '',
+          contactNumber: cPhone >= 0 ? row[cPhone] : '',
+          emailId: cEmail >= 0 ? row[cEmail] : '',
+          assignedTo: rep,
+          createdBy: u ? u.name : 'Bulk Upload'
+        });
+        if (res) { if (res.isNew) added++; else updated++; }
+      }
+      return { added, updated };
+    };
+
+    const done = (totAdd, totUpd) => {
+      input.value = '';
+      if (!totAdd && !totUpd) return S.toast('No client rows found in that file. Ensure a Company/Client column exists.', true);
+      D.saveState(`Bulk client upload: +${totAdd} new, ${totUpd} updated (${file.name})`, u ? (u.role === 'admin' ? 'admin' : u.name) : 'User');
+      S.toast(`Clients uploaded! +${totAdd} new client(s), ${totUpd} updated (auto-deduplicated).`);
+      global.IKAN_APP.render();
+    };
+
+    if (/\.csv$/i.test(file.name) || !global.XLSX) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const lines = String(reader.result || '').split(/\r?\n/).filter(Boolean);
+        const rows = lines.map(l => l.split(',').map(c => c.replace(/^"|"$/g, '').trim()));
+        const r = processRows(rows, matchRepId(file.name));
+        done(r.added, r.updated);
+      };
+      reader.readAsText(file);
+    } else {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const wb = global.XLSX.read(new Uint8Array(reader.result), { type: 'array' });
+          let totAdd = 0, totUpd = 0;
+          wb.SheetNames.forEach(sn => {
+            const ws = wb.Sheets[sn];
+            const rows = global.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+            const r = processRows(rows, matchRepId(sn) || matchRepId(file.name));
+            totAdd += r.added; totUpd += r.updated;
+          });
+          done(totAdd, totUpd);
+        } catch (err) {
+          input.value = '';
+          S.toast('Could not read Excel file: ' + err.message, true);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+  }
+
+  // =========================================================
+  // QUOTATION & LPO WORKFLOW (Sales ↔ Accounts ↔ Management + UAE Payment Terms)
+  // =========================================================
+  function renderQuotationsView(ctx) {
+    const st = D.getState();
+    const u = ctx.user;
+    const isStaff = u.role === 'salesperson';
+    const isAccounts = u.role === 'accounts' || u.role === 'admin';
+    const isOwnerReadOnly = u.role === 'owner';
+    const emps = D.getActiveEmployees();
+    const allQuotes = (st.quotations || []).slice().sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
+    const fStatus = ctx.quoteStatusFilter || 'all';
+    const fEmp = isStaff ? u.id : (ctx.quoteEmpFilter || 'all');
+    const quotes = allQuotes.filter(q => {
+      if (fEmp !== 'all' && q.salespersonId !== fEmp) return false;
+      if (fStatus !== 'all' && q.status !== fStatus) return false;
+      return true;
+    });
+
+    const scopeQuotes = isStaff ? allQuotes.filter(q => q.salespersonId === u.id) : allQuotes;
+    const cReq = scopeQuotes.filter(q => q.status === 'Requested').length;
+    const cReady = scopeQuotes.filter(q => q.status === 'Quotation Ready').length;
+    const cLpoSub = scopeQuotes.filter(q => q.status === 'LPO Submitted').length;
+    const cLpoApp = scopeQuotes.filter(q => q.status === 'LPO Approved').length;
+
+    const statusBadge = s => ({
+      'Requested': 'badge-amber',
+      'Quotation Ready': 'badge-blue',
+      'LPO Submitted': 'badge-slate',
+      'LPO Approved': 'badge-green',
+      'Clarification Needed': 'badge-red'
+    }[s] || 'badge-slate');
+
+    const customers = st.customers || [];
+    const prefillClient = ctx.quotePrefillClient || '';
+    const preCust = prefillClient ? customers.find(c => c.companyName.toLowerCase() === prefillClient.toLowerCase()) : null;
+    const preContact = preCust && preCust.contacts && preCust.contacts[0];
+
+    return `
+      <!-- Top KPI Strip -->
+      <div class="grid-4 mb-16">
+        <div class="kpi-card"><span class="kpi-label">Quotation Requested</span><span class="kpi-val" style="color:var(--amber-700)">${cReq}</span><span class="kpi-sub">Waiting for Accounts</span></div>
+        <div class="kpi-card"><span class="kpi-label">Quotation Ready</span><span class="kpi-val" style="color:var(--blue-500)">${cReady}</span><span class="kpi-sub">Sent to Sales → Client</span></div>
+        <div class="kpi-card"><span class="kpi-label">LPO / PO Submitted</span><span class="kpi-val">${cLpoSub}</span><span class="kpi-sub">Awaiting Accounts terms check</span></div>
+        <div class="kpi-card"><span class="kpi-label">LPO Approved</span><span class="kpi-val" style="color:var(--green-700)">${cLpoApp}</span><span class="kpi-sub">Terms verified &amp; ready</span></div>
+      </div>
+
+      ${isStaff ? `
+        <!-- Salesperson Request Quotation Form (Searchable Client Dropdown + Free Typing!) -->
+        <form class="card mb-16" onsubmit="IKAN_MGMT.submitQuotationRequest(event)">
+          <div class="between mb-12">
+            <div>
+              <h2>+ Request Quotation from Accounts Department</h2>
+              <small>Pick any saved client from the dropdown (auto-fills contact) OR type a new client name (auto-saved to Clients Database)</small>
+            </div>
+            <button type="button" class="btn-sm" onclick="IKAN_APP.setFilter('chatChannel','accounts');IKAN_APP.nav('chat')">💬 Chat with Accounts</button>
+          </div>
+          <div class="grid-form">
+            <div class="field span-2">
+              <label>Client / Company Name * (Select from dropdown or type new)</label>
+              <input name="companyName" list="ikan-quote-clients" required placeholder="Start typing or pick client..." value="${D.esc(prefillClient)}" onchange="IKAN_MGMT.autofillQuoteClient(this.form, this.value)">
+              <datalist id="ikan-quote-clients">${customers.map(c => `<option value="${D.esc(c.companyName)}"></option>`).join('')}</datalist>
+            </div>
+            <div class="field">
+              <label>Contact Person</label>
+              <input name="contactPerson" placeholder="Client contact name" value="${D.esc(preContact ? preContact.personName : '')}">
+            </div>
+            <div class="field">
+              <label>Phone / Email</label>
+              <input name="contactInfo" placeholder="+971 / email" value="${D.esc(preContact ? [preContact.contactNumber ? (preContact.countryCode || '+971') + ' ' + preContact.contactNumber : '', preContact.emailId || ''].filter(Boolean).join(' · ') : '')}">
+            </div>
+            <div class="field span-2">
+              <label>Requested Payment Terms &amp; Conditions *</label>
+              <select name="paymentTerms" required onchange="const o=this.form.elements.otherPaymentTerms;if(o)o.style.display=this.value==='Other'?'block':'none'">
+                ${D.PAYMENT_TERMS.map(t => `<option value="${D.esc(t)}">${D.esc(t)}</option>`).join('')}
+              </select>
+              <input name="otherPaymentTerms" placeholder="Specify custom payment terms..." style="display:none;margin-top:6px">
+            </div>
+            <div class="field span-2">
+              <label>Delivery Location / Project Name</label>
+              <input name="projectName" placeholder="e.g., Creek Harbour Tower 4 / Al Quoz Warehouse">
+            </div>
+            <div class="field span-4">
+              <label>Items / Products, Quantities &amp; Quotation Details *</label>
+              <textarea name="itemsSummary" required placeholder="List products, quantities, sizes, or special pricing notes for Accounts..."></textarea>
+            </div>
+          </div>
+          <div class="between mt-12">
+            <small class="muted">Accounts will receive this request immediately and reply with your Quotation No. &amp; Amount.</small>
+            <button type="submit" class="btn-green btn-lg">Send Quotation Request to Accounts →</button>
+          </div>
+        </form>
+      ` : ''}
+
+      <!-- Quotations & LPO Tracker Table -->
+      <div class="card">
+        <div class="between mb-12" style="gap:10px">
+          <div>
+            <h2>Quotations &amp; LPO Tracker (${quotes.length})</h2>
+            <small>Complete Sales → Accounts → Client → LPO &amp; Payment Terms workflow</small>
+          </div>
+          <div class="row" style="gap:6px">
+            ${!isStaff ? `
+              <select style="padding:6px 10px;font-size:12.5px" onchange="IKAN_APP.setFilter('quoteEmpFilter', this.value)">
+                <option value="all" ${fEmp === 'all' ? 'selected' : ''}>All Salespersons</option>
+                ${emps.map(e => `<option value="${e.id}" ${fEmp === e.id ? 'selected' : ''}>${D.esc(e.name)}</option>`).join('')}
+              </select>
+            ` : ''}
+            <select style="padding:6px 10px;font-size:12.5px" onchange="IKAN_APP.setFilter('quoteStatusFilter', this.value)">
+              <option value="all" ${fStatus === 'all' ? 'selected' : ''}>All Statuses</option>
+              ${['Requested', 'Quotation Ready', 'LPO Submitted', 'LPO Approved', 'Clarification Needed'].map(s => `<option value="${s}" ${fStatus === s ? 'selected' : ''}>${s}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ref &amp; Date</th><th>Sales</th><th>Client &amp; Project</th><th>Quote No. / Amount</th><th>LPO / PO No.</th><th>Payment Terms</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              ${quotes.map(q => `
+                <tr>
+                  <td style="white-space:nowrap"><strong>${D.esc(q.refNo)}</strong><small style="display:block">${D.fmtDate(q.date)}</small></td>
+                  <td><div class="row" style="gap:6px">${S.avatarHtml(q.salespersonId, 'avatar-sm')}<strong>${D.esc(q.salespersonName)}</strong></div></td>
+                  <td>
+                    <strong>${D.esc(q.companyName)}</strong>
+                    <small style="display:block">${D.esc(q.projectName || q.itemsSummary.slice(0, 55))}</small>
+                  </td>
+                  <td style="white-space:nowrap">
+                    ${q.quotationNo ? `<strong>${D.esc(q.quotationNo)}</strong><small style="display:block">${q.quotationAmount ? D.fmtAed(q.quotationAmount) : ''}</small>` : '<span class="muted">Pending</span>'}
+                  </td>
+                  <td style="white-space:nowrap">
+                    ${q.lpoNo ? `<strong>${D.esc(q.lpoNo)}</strong><small style="display:block">${q.lpoDate ? D.fmtDate(q.lpoDate) : ''}</small>` : '<span class="muted">—</span>'}
+                  </td>
+                  <td><span class="badge badge-slate">${D.esc(q.finalPaymentTerms || q.paymentTerms || '—')}</span></td>
+                  <td><span class="badge ${statusBadge(q.status)}">${D.esc(q.status)}</span></td>
+                  <td>
+                    <div class="row" style="gap:5px;flex-wrap:nowrap">
+                      <button type="button" class="btn-sm" onclick="IKAN_MGMT.viewQuotationDetail('${D.esc(q.id)}')">View</button>
+                      ${isAccounts && q.status === 'Requested' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.openProvideQuotationModal('${D.esc(q.id)}')">Send Quote</button>` : ''}
+                      ${isStaff && (q.status === 'Quotation Ready' || q.status === 'Clarification Needed') ? `<button type="button" class="btn-sm btn-primary" onclick="IKAN_MGMT.openSubmitLpoModal('${D.esc(q.id)}')">Submit LPO / PO</button>` : ''}
+                      ${isAccounts && q.status === 'LPO Submitted' ? `<button type="button" class="btn-sm btn-green" onclick="IKAN_MGMT.openAccountsLpoReviewModal('${D.esc(q.id)}')">Verify LPO</button>` : ''}
+                      ${!isOwnerReadOnly ? `<button type="button" class="btn-sm" title="Open Accounts Chat" onclick="IKAN_APP.setFilter('chatRep','${q.salespersonId}');IKAN_APP.setFilter('chatChannel','accounts');IKAN_APP.nav('chat')">💬</button>` : ''}
+                    </div>
+                  </td>
+                </tr>
+              `).join('') || `<tr><td colspan="8" class="muted">No quotation or LPO requests yet.${isStaff ? ' Use the form above to send your first request to Accounts!' : ''}</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function autofillQuoteClient(form, val) {
+    if (!form || !val) return;
+    const cust = (D.getState().customers || []).find(c => c.companyName.trim().toLowerCase() === String(val).trim().toLowerCase());
+    if (!cust) return;
+    const p = (cust.contacts || [])[0];
+    if (p) {
+      if (form.elements.contactPerson && !form.elements.contactPerson.value) form.elements.contactPerson.value = p.personName || '';
+      if (form.elements.contactInfo && !form.elements.contactInfo.value) {
+        form.elements.contactInfo.value = [p.contactNumber ? (p.countryCode || '+971') + ' ' + p.contactNumber : '', p.emailId || ''].filter(Boolean).join(' · ');
+      }
+      S.toast(`Auto-filled saved contact for ${cust.companyName}`);
+    }
+  }
+
+  function submitQuotationRequest(e) {
+    e.preventDefault();
+    const u = global.IKAN_APP.getUser();
+    if (!u) return;
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    const st = D.getState();
+    st.quotations = st.quotations || [];
+    const terms = fd.paymentTerms === 'Other' && fd.otherPaymentTerms ? fd.otherPaymentTerms.trim() : fd.paymentTerms;
+    const num = String(st.quotations.length + 1).padStart(3, '0');
+    const rec = {
+      id: D.uid('qt'),
+      refNo: 'QT-' + D.todayIso().slice(2, 4) + '-' + num,
+      date: D.todayIso(),
+      salespersonId: u.id,
+      salespersonName: u.name,
+      companyName: fd.companyName.trim(),
+      contactPerson: (fd.contactPerson || '').trim(),
+      contactInfo: (fd.contactInfo || '').trim(),
+      projectName: (fd.projectName || '').trim(),
+      itemsSummary: fd.itemsSummary.trim(),
+      paymentTerms: terms,
+      finalPaymentTerms: '',
+      quotationNo: '',
+      quotationAmount: '',
+      accountsNotes: '',
+      lpoNo: '',
+      lpoDate: '',
+      lpoRemarks: '',
+      status: 'Requested',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    st.quotations.unshift(rec);
+    // Auto-save new client into centralized Clients Database (zero duplicates!)
+    D.upsertCustomerRecord({
+      companyName: rec.companyName,
+      personName: rec.contactPerson,
+      contactNumber: rec.contactInfo.includes('@') ? '' : rec.contactInfo,
+      emailId: rec.contactInfo.includes('@') ? rec.contactInfo : '',
+      assignedTo: u.id,
+      createdBy: u.name
+    });
+    D.addNotification('management', '', `${u.name} requested quotation for ${rec.companyName} (${terms})`);
+    D.saveState(`Quotation requested (${rec.refNo} · ${rec.companyName})`, u.name);
+    global.IKAN_APP.setFilter('quotePrefillClient', '');
+    S.toast(`Quotation request ${rec.refNo} sent to Accounts!`);
+    global.IKAN_APP.render();
+  }
+
+  function openProvideQuotationModal(qId) {
+    const q = (D.getState().quotations || []).find(x => x.id === qId);
+    if (!q) return;
+    S.openModal(`Send Quotation — ${q.refNo} (${q.companyName})`, `
+      <form onsubmit="IKAN_MGMT.saveProvidedQuotation(event,'${D.esc(q.id)}')">
+        <div class="mb-12" style="background:#f6f9fc;padding:10px 12px;border-radius:9px;font-size:13px">
+          <strong>Requested by ${D.esc(q.salespersonName)}:</strong> ${D.esc(q.itemsSummary)}<br>
+          <small>Requested Terms: <strong>${D.esc(q.paymentTerms)}</strong></small>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Quotation Number *</label><input name="quotationNo" required placeholder="e.g., IKAN-Q-2026-412" value="${D.esc(q.quotationNo)}"></div>
+          <div class="field"><label>Quotation Amount (AED)</label><input name="quotationAmount" type="number" step="0.01" placeholder="e.g., 45000" value="${D.esc(q.quotationAmount)}"></div>
+          <div class="field span-2">
+            <label>Approved Quotation Payment Terms *</label>
+            <select name="paymentTerms">
+              ${D.PAYMENT_TERMS.map(t => `<option value="${D.esc(t)}" ${q.paymentTerms === t ? 'selected' : ''}>${D.esc(t)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field span-2"><label>Accounts Notes / Validity / Conditions</label><textarea name="accountsNotes" placeholder="Quotation validity, delivery lead time, or payment terms note...">${D.esc(q.accountsNotes)}</textarea></div>
+        </div>
+        <div class="row mt-12" style="justify-content:flex-end">
+          <button type="submit" class="btn-green">Mark Quotation Ready &amp; Send to ${D.esc(q.salespersonName)}</button>
+        </div>
+      </form>
+    `);
+  }
+
+  function saveProvidedQuotation(e, qId) {
+    e.preventDefault();
+    const u = global.IKAN_APP.getUser();
+    const q = (D.getState().quotations || []).find(x => x.id === qId);
+    if (!q) return;
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    q.quotationNo = fd.quotationNo.trim();
+    q.quotationAmount = fd.quotationAmount ? Number(fd.quotationAmount) : '';
+    q.paymentTerms = fd.paymentTerms || q.paymentTerms;
+    q.accountsNotes = (fd.accountsNotes || '').trim();
+    q.status = 'Quotation Ready';
+    q.quotedBy = u ? u.name : 'Accounts';
+    q.updatedAt = new Date().toISOString();
+    D.addNotification('salesperson', q.salespersonId, `Quotation ${q.quotationNo} is ready for ${q.companyName}!`);
+    D.saveState(`Quotation ${q.quotationNo} sent to ${q.salespersonName}`, u ? (u.role === 'admin' ? 'admin' : u.name) : 'Accounts');
+    document.getElementById('ikan-modal').close();
+    S.toast(`Quotation ${q.quotationNo} sent to ${q.salespersonName}!`);
+    global.IKAN_APP.render();
+  }
+
+  function openSubmitLpoModal(qId) {
+    const q = (D.getState().quotations || []).find(x => x.id === qId);
+    if (!q) return;
+    S.openModal(`Submit Client LPO / PO — ${q.companyName}`, `
+      <form onsubmit="IKAN_MGMT.saveClientLpo(event,'${D.esc(q.id)}')">
+        <div class="mb-12" style="background:#f6f9fc;padding:10px 12px;border-radius:9px;font-size:13px">
+          <strong>Quotation:</strong> ${D.esc(q.quotationNo || q.refNo)} ${q.quotationAmount ? '· ' + D.fmtAed(q.quotationAmount) : ''}<br>
+          ${q.accountsNotes ? `<small>Accounts Note: ${D.esc(q.accountsNotes)}</small>` : ''}
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>Client LPO / PO Number *</label><input name="lpoNo" required placeholder="e.g., PO-2026-8891" value="${D.esc(q.lpoNo)}"></div>
+          <div class="field"><label>LPO / PO Date *</label><input type="date" name="lpoDate" required value="${D.esc(q.lpoDate || D.todayIso())}"></div>
+          <div class="field span-2">
+            <label>Final Client Payment Terms &amp; Conditions *</label>
+            <select name="finalPaymentTerms" required onchange="const o=this.form.elements.otherLpoTerms;if(o)o.style.display=this.value==='Other'?'block':'none'">
+              ${D.PAYMENT_TERMS.map(t => `<option value="${D.esc(t)}" ${(q.finalPaymentTerms || q.paymentTerms) === t ? 'selected' : ''}>${D.esc(t)}</option>`).join('')}
+            </select>
+            <input name="otherLpoTerms" placeholder="Specify custom terms (e.g., 30% advance + 70% PDC 45 days)..." style="display:none;margin-top:6px">
+          </div>
+          <div class="field span-2"><label>Delivery / Cheque / Cash Remarks for Accounts</label><textarea name="lpoRemarks" placeholder="e.g., Client handing over CDC cheque on site delivery...">${D.esc(q.lpoRemarks)}</textarea></div>
+        </div>
+        <div class="row mt-12" style="justify-content:flex-end">
+          <button type="submit" class="btn-green">Transfer Client LPO / PO to Accounts →</button>
+        </div>
+      </form>
+    `);
+  }
+
+  function saveClientLpo(e, qId) {
+    e.preventDefault();
+    const u = global.IKAN_APP.getUser();
+    const q = (D.getState().quotations || []).find(x => x.id === qId);
+    if (!q) return;
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    q.lpoNo = fd.lpoNo.trim();
+    q.lpoDate = fd.lpoDate || D.todayIso();
+    q.finalPaymentTerms = fd.finalPaymentTerms === 'Other' && fd.otherLpoTerms ? fd.otherLpoTerms.trim() : fd.finalPaymentTerms;
+    q.lpoRemarks = (fd.lpoRemarks || '').trim();
+    q.status = 'LPO Submitted';
+    q.updatedAt = new Date().toISOString();
+    D.addNotification('management', '', `${q.salespersonName} submitted LPO ${q.lpoNo} for ${q.companyName} (${q.finalPaymentTerms})`);
+    D.saveState(`LPO ${q.lpoNo} transferred to Accounts (${q.companyName})`, u ? u.name : 'Sales');
+    document.getElementById('ikan-modal').close();
+    S.toast(`Client LPO ${q.lpoNo} transferred to Accounts for payment terms verification!`);
+    global.IKAN_APP.render();
+  }
+
+  function openAccountsLpoReviewModal(qId) {
+    const q = (D.getState().quotations || []).find(x => x.id === qId);
+    if (!q) return;
+    S.openModal(`Verify Client LPO & Payment Terms — ${q.companyName}`, `
+      <form onsubmit="IKAN_MGMT.saveAccountsLpoDecision(event,'${D.esc(q.id)}')">
+        <div class="mb-12" style="background:#f6f9fc;padding:12px;border-radius:10px;font-size:13px;line-height:1.55">
+          <strong>Client:</strong> ${D.esc(q.companyName)} · <strong>Sales:</strong> ${D.esc(q.salespersonName)}<br>
+          <strong>Quotation:</strong> ${D.esc(q.quotationNo || q.refNo)} ${q.quotationAmount ? '· ' + D.fmtAed(q.quotationAmount) : ''}<br>
+          <strong>Client LPO / PO:</strong> ${D.esc(q.lpoNo)} (${D.fmtDate(q.lpoDate)})<br>
+          <strong>Payment Terms:</strong> <span class="badge badge-blue">${D.esc(q.finalPaymentTerms || q.paymentTerms)}</span><br>
+          ${q.lpoRemarks ? `<strong>Sales Remarks:</strong> ${D.esc(q.lpoRemarks)}` : ''}
+        </div>
+        <div class="field">
+          <label>Accounts Decision *</label>
+          <select name="decision" required>
+            <option value="LPO Approved">LPO Approved — Payment Terms Verified &amp; Ready for Delivery</option>
+            <option value="Clarification Needed">Clarification Needed — Request Terms / Cheque / Cash Confirmation</option>
+          </select>
+        </div>
+        <div class="field"><label>Accounts Remarks / Payment Condition Note</label><textarea name="accountsNotes" placeholder="e.g., Approved for 30-day PDC upon invoice / Please collect 50% advance first...">${D.esc(q.accountsNotes)}</textarea></div>
+        <div class="row mt-12" style="justify-content:flex-end">
+          <button type="submit" class="btn-green">Save Decision &amp; Notify ${D.esc(q.salespersonName)}</button>
+        </div>
+      </form>
+    `);
+  }
+
+  function saveAccountsLpoDecision(e, qId) {
+    e.preventDefault();
+    const u = global.IKAN_APP.getUser();
+    const q = (D.getState().quotations || []).find(x => x.id === qId);
+    if (!q) return;
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    q.status = fd.decision;
+    q.accountsNotes = (fd.accountsNotes || '').trim();
+    q.approvedBy = u ? u.name : 'Accounts';
+    q.updatedAt = new Date().toISOString();
+    D.addNotification('salesperson', q.salespersonId, `LPO ${q.lpoNo} (${q.companyName}): ${q.status}${q.accountsNotes ? ' — ' + q.accountsNotes : ''}`);
+    D.addNotification('management', '', `Accounts marked LPO ${q.lpoNo} (${q.companyName}) as ${q.status}`);
+    D.saveState(`Accounts ${q.status} LPO ${q.lpoNo}`, u ? (u.role === 'admin' ? 'admin' : u.name) : 'Accounts');
+    document.getElementById('ikan-modal').close();
+    S.toast(`Updated ${q.lpoNo} → ${q.status}`);
+    global.IKAN_APP.render();
+  }
+
+  function viewQuotationDetail(qId) {
+    const u = global.IKAN_APP.getUser();
+    const q = (D.getState().quotations || []).find(x => x.id === qId);
+    if (!q) return;
+    S.openModal(`${q.refNo} — ${q.companyName}`, `
+      <dl class="detail-grid">
+        <div class="detail-item"><dt>Status</dt><dd><strong>${D.esc(q.status)}</strong></dd></div>
+        <div class="detail-item"><dt>Salesperson</dt><dd>${D.esc(q.salespersonName)}</dd></div>
+        <div class="detail-item"><dt>Client Contact</dt><dd>${D.esc(q.contactPerson || '—')} ${q.contactInfo ? '· ' + D.esc(q.contactInfo) : ''}</dd></div>
+        <div class="detail-item"><dt>Project / Delivery</dt><dd>${D.esc(q.projectName || '—')}</dd></div>
+        <div class="detail-item"><dt>Quotation No. &amp; Amount</dt><dd>${D.esc(q.quotationNo || 'Pending')} ${q.quotationAmount ? '· ' + D.fmtAed(q.quotationAmount) : ''}</dd></div>
+        <div class="detail-item"><dt>Client LPO / PO</dt><dd>${q.lpoNo ? D.esc(q.lpoNo) + (q.lpoDate ? ' (' + D.fmtDate(q.lpoDate) + ')' : '') : 'Not received yet'}</dd></div>
+        <div class="detail-item"><dt>Requested Terms</dt><dd>${D.esc(q.paymentTerms || '—')}</dd></div>
+        <div class="detail-item"><dt>Final LPO Terms</dt><dd>${D.esc(q.finalPaymentTerms || '—')}</dd></div>
+        <div class="detail-item" style="grid-column:1/-1"><dt>Items &amp; Quotation Request Details</dt><dd>${D.esc(q.itemsSummary)}</dd></div>
+        ${q.lpoRemarks ? `<div class="detail-item" style="grid-column:1/-1"><dt>Sales LPO Remarks</dt><dd>${D.esc(q.lpoRemarks)}</dd></div>` : ''}
+        ${q.accountsNotes ? `<div class="detail-item" style="grid-column:1/-1"><dt>Accounts Notes</dt><dd>${D.esc(q.accountsNotes)}</dd></div>` : ''}
+      </dl>
+      ${u && u.role === 'admin' ? `<div class="row mt-16" style="justify-content:flex-end"><button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.deleteQuotation('${D.esc(q.id)}')">Delete Record</button></div>` : ''}
+    `);
+  }
+
+  function deleteQuotation(qId) {
+    if (global.IKAN_APP.getUser().role !== 'admin') return;
+    if (!confirm('Delete this quotation/LPO record?')) return;
+    const st = D.getState();
+    st.quotations = (st.quotations || []).filter(x => x.id !== qId);
+    D.saveState(`Deleted quotation ${qId}`, 'admin');
+    document.getElementById('ikan-modal').close();
+    S.toast('Record deleted.'); global.IKAN_APP.render();
   }
 
   // =========================================================
@@ -3129,20 +3683,37 @@
   function renderIndividualChats(ctx) {
     const st = D.getState();
     const isStaff = ctx.user.role === 'salesperson';
+    const isAccounts = ctx.user.role === 'accounts';
     const isOwnerReadOnly = ctx.user.role === 'owner';
     const activeEmps = D.getActiveEmployees();
+    const channel = isAccounts ? 'accounts' : (ctx.chatChannel === 'accounts' ? 'accounts' : 'management');
+    const storeKey = channel === 'accounts' ? 'accountsChats' : 'chats';
+    const store = st[storeKey] || {};
     const focusId = isStaff ? ctx.user.id : (ctx.chatRep && activeEmps.some(e => e.id === ctx.chatRep) ? ctx.chatRep : activeEmps[0].id);
     const emp = activeEmps.find(e => e.id === focusId) || activeEmps[0];
-    const msgs = (st.chats && st.chats[emp.id]) || [];
+    const msgs = store[emp.id] || [];
     const status = D.getEmployeeStatus(emp.id);
 
+    const channelBar = !isAccounts ? `
+      <div class="card mb-12" style="padding:10px 14px">
+        <div class="between" style="gap:8px">
+          <div class="row" style="gap:6px">
+            <button type="button" class="btn-sm ${channel === 'management' ? 'btn-primary' : ''}" onclick="IKAN_APP.setFilter('chatChannel','management')">💬 ${isStaff ? 'Management Team' : 'Management ↔ Sales'}</button>
+            <button type="button" class="btn-sm ${channel === 'accounts' ? 'btn-green' : ''}" onclick="IKAN_APP.setFilter('chatChannel','accounts')">🧾 ${isStaff ? 'Accounts Dept (Quotes & LPO)' : 'Accounts ↔ Sales'}</button>
+          </div>
+          ${channel === 'accounts' ? `<button type="button" class="btn-sm" onclick="IKAN_APP.nav('quotations')">Open Quotations &amp; LPO →</button>` : ''}
+        </div>
+      </div>
+    ` : '';
+
     return `
+      ${channelBar}
       <div class="${isStaff ? '' : 'chat-shell'}">
         ${!isStaff ? `
           <div class="card chat-list" style="align-content:start">
-            <h3 class="mb-12">Team Members (Private 1:1)</h3>
+            <h3 class="mb-12">${channel === 'accounts' ? 'Sales Team (Accounts 1:1)' : 'Team Members (Private 1:1)'}</h3>
             ${activeEmps.map(r => {
-              const rMsgs = (st.chats && st.chats[r.id]) || [];
+              const rMsgs = store[r.id] || [];
               const last = rMsgs[rMsgs.length - 1];
               const stR = D.getEmployeeStatus(r.id);
               return `
@@ -3164,14 +3735,14 @@
         <div class="card chat-thread">
           <div class="between" style="padding-bottom:12px;border-bottom:1px solid var(--border)">
             <div class="row">
-              ${isStaff ? `<span class="avatar-initials">MG</span>` : S.avatarHtml(emp.id, 'avatar')}
+              ${isStaff ? `<span class="avatar-initials" style="background:${channel === 'accounts' ? 'var(--green-600)' : 'var(--red-600)'}">${channel === 'accounts' ? 'AC' : 'MG'}</span>` : S.avatarHtml(emp.id, 'avatar')}
               <div>
-                <strong>${isStaff ? 'Management Team' : D.esc(emp.name)}</strong>
-                <small style="display:block">${isStaff ? 'Private 1:1 thread with IKAN Management' : `Private 1:1 thread · ${D.esc(status.label)}`}</small>
+                <strong>${isStaff ? (channel === 'accounts' ? 'Accounts Department (Shainy / Vijay)' : 'Management Team') : D.esc(emp.name)}</strong>
+                <small style="display:block">${channel === 'accounts' ? 'Private 1:1 Quotations, LPO &amp; Payment Terms thread' : (isStaff ? 'Private 1:1 thread with IKAN Management' : `Private 1:1 thread · ${D.esc(status.label)}`)}</small>
               </div>
             </div>
             <div class="row" style="gap:8px">
-              ${ctx.user.role === 'admin' && msgs.length ? `<button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.clearChatThread('${D.esc(emp.id)}')">Clear Chat</button>` : ''}
+              ${ctx.user.role === 'admin' && msgs.length ? `<button type="button" class="btn-sm btn-red" onclick="IKAN_MGMT.clearChatThread('${D.esc(emp.id)}','${channel}')">Clear Chat</button>` : ''}
               <span class="badge ${status.badge}"><span class="dot ${status.dot}"></span>${D.esc(status.label)}</span>
             </div>
           </div>
@@ -3183,7 +3754,7 @@
                 <div class="chat-bubble ${isMine ? 'me' : 'them'}">
                   <div class="between" style="gap:8px;margin-bottom:2px">
                     <span style="font-weight:700;font-size:11px;opacity:0.75">${D.esc(m.senderName)}</span>
-                    ${ctx.user.role === 'admin' ? `<button type="button" style="border:0;background:transparent;color:inherit;opacity:0.7;padding:0 3px;font-size:11px" onclick="IKAN_MGMT.deleteChatMessage('${D.esc(emp.id)}','${D.esc(m.id)}')">×</button>` : ''}
+                    ${ctx.user.role === 'admin' ? `<button type="button" style="border:0;background:transparent;color:inherit;opacity:0.7;padding:0 3px;font-size:11px" onclick="IKAN_MGMT.deleteChatMessage('${D.esc(emp.id)}','${D.esc(m.id)}','${channel}')">×</button>` : ''}
                   </div>
                   <div>${D.esc(m.text)}</div>
                   <span class="chat-time">${D.esc(m.at)}</span>
@@ -3193,9 +3764,9 @@
           </div>
 
           ${!isOwnerReadOnly ? `
-            <form class="row" style="padding-top:12px;border-top:1px solid var(--border)" onsubmit="IKAN_MGMT.sendChatMessage(event,'${D.esc(emp.id)}')">
-              <input name="text" required placeholder="Type a private message..." style="flex:1">
-              <button type="submit" class="btn-red">Send ➤</button>
+            <form class="row" style="padding-top:12px;border-top:1px solid var(--border)" onsubmit="IKAN_MGMT.sendChatMessage(event,'${D.esc(emp.id)}','${channel}')">
+              <input name="text" required placeholder="${channel === 'accounts' ? 'Message Accounts about quotation, LPO or payment terms...' : 'Type a private message...'}" style="flex:1">
+              <button type="submit" class="${channel === 'accounts' ? 'btn-green' : 'btn-red'}">Send ➤</button>
             </form>
           ` : `<small class="muted">View-only access.</small>`}
         </div>
@@ -3203,26 +3774,28 @@
     `;
   }
 
-  function sendChatMessage(e, empId) {
+  function sendChatMessage(e, empId, channel) {
     e.preventDefault();
     const u = global.IKAN_APP.getUser();
     const inp = e.target.elements.text;
     const text = (inp.value || '').trim();
     if (!text || !u) return;
     const st = D.getState();
-    st.chats = st.chats || {};
-    st.chats[empId] = st.chats[empId] || [];
-    st.chats[empId].push({
+    const ch = channel === 'accounts' || u.role === 'accounts' ? 'accounts' : 'management';
+    const storeKey = ch === 'accounts' ? 'accountsChats' : 'chats';
+    st[storeKey] = st[storeKey] || {};
+    st[storeKey][empId] = st[storeKey][empId] || [];
+    st[storeKey][empId].push({
       id: D.uid('msg'),
-      senderRole: u.role === 'salesperson' ? 'salesperson' : 'management',
-      senderName: u.role === 'admin' ? 'Management' : u.name,
+      senderRole: u.role === 'salesperson' ? 'salesperson' : (u.role === 'accounts' ? 'accounts' : 'management'),
+      senderName: u.role === 'admin' ? (ch === 'accounts' ? 'Accounts' : 'Management') : u.name,
       text,
       at: D.fmtDate(D.todayIso()) + ' ' + D.nowTimeHm()
     });
-    if (st.chats[empId].length > 150) st.chats[empId] = st.chats[empId].slice(-150);
-    if (u.role === 'salesperson') D.addNotification('management', '', `New chat message from ${u.name}`);
-    else D.addNotification('salesperson', empId, `New chat message from Management`);
-    D.saveState(`Chat message (${empId})`, u.role === 'admin' ? 'admin' : u.name);
+    if (st[storeKey][empId].length > 150) st[storeKey][empId] = st[storeKey][empId].slice(-150);
+    if (u.role === 'salesperson') D.addNotification('management', '', `New ${ch} chat message from ${u.name}`);
+    else D.addNotification('salesperson', empId, `New chat message from ${ch === 'accounts' ? 'Accounts' : 'Management'}`);
+    D.saveState(`Chat message (${ch} · ${empId})`, u.role === 'admin' ? 'admin' : u.name);
     inp.value = '';
     global.IKAN_APP.render();
   }
@@ -3310,20 +3883,22 @@
     global.IKAN_APP.render();
   }
 
-  function deleteChatMessage(empId, msgId) {
+  function deleteChatMessage(empId, msgId, channel) {
     if (global.IKAN_APP.getUser().role !== 'admin') return;
     const st = D.getState();
-    if (st.chats && st.chats[empId]) st.chats[empId] = st.chats[empId].filter(m => m.id !== msgId);
-    D.saveState(`Deleted chat message (${empId})`, 'admin');
+    const k = channel === 'accounts' ? 'accountsChats' : 'chats';
+    if (st[k] && st[k][empId]) st[k][empId] = st[k][empId].filter(m => m.id !== msgId);
+    D.saveState(`Deleted ${channel || 'management'} chat message (${empId})`, 'admin');
     global.IKAN_APP.render();
   }
 
-  function clearChatThread(empId) {
-    if (global.IKAN_APP.getUser().role !== 'admin' || !confirm(`Clear all messages in ${empId}'s chat thread?`)) return;
+  function clearChatThread(empId, channel) {
+    if (global.IKAN_APP.getUser().role !== 'admin' || !confirm(`Clear all messages in ${empId}'s ${channel || 'management'} chat thread?`)) return;
     const st = D.getState();
-    st.chats = st.chats || {};
-    st.chats[empId] = [];
-    D.saveState(`Cleared chat thread (${empId})`, 'admin');
+    const k = channel === 'accounts' ? 'accountsChats' : 'chats';
+    st[k] = st[k] || {};
+    st[k][empId] = [];
+    D.saveState(`Cleared ${channel || 'management'} chat thread (${empId})`, 'admin');
     S.toast('Chat thread cleared.');
     global.IKAN_APP.render();
   }
@@ -3379,6 +3954,8 @@
     openEditLeaveModal, saveEditedLeave, deleteLeave, openEditTvModal, saveTvSettings,
     mountLeafletMaps, toggleRoutePlayback, cyclePlaybackSpeed, resetRoutePlayback, scrubRoutePlayback, shiftTravelCalMonth, selectTravelCalDate, exportDayRouteCsv, renderProductsLibrary, addProduct, addProductDoc, openEditProductModal, saveEditedProduct, deleteProduct,
     renderIndividualChats, sendChatMessage, deleteChatMessage, clearChatThread,
+    openAddClientModal, saveQuickClient, importClientsFile,
+    renderQuotationsView, autofillQuoteClient, submitQuotationRequest, openProvideQuotationModal, saveProvidedQuotation, openSubmitLpoModal, saveClientLpo, openAccountsLpoReviewModal, saveAccountsLpoDecision, viewQuotationDetail, deleteQuotation,
     openEditRoutePointModal, saveRoutePoint, deleteRoutePoint, importBackupJson
   };
 })(window);

@@ -77,6 +77,23 @@
 
   const NON_PHYSICAL_TYPES = new Set(['Online Meeting', 'Telephone Follow-up', 'Internal Sales Meeting']);
 
+  const PAYMENT_TERMS = [
+    '100% Advance Cash',
+    '100% Advance Bank Transfer',
+    'Ready Cash on Delivery (COD)',
+    'Current Dated Cheque (CDC)',
+    'Post Dated Cheque (PDC) — 30 Days',
+    'Post Dated Cheque (PDC) — 45 Days',
+    'Post Dated Cheque (PDC) — 60 Days',
+    'Post Dated Cheque (PDC) — 90 Days',
+    'Credit — 30 Days',
+    'Credit — 45 Days',
+    'Credit — 60 Days',
+    '50% Advance / 50% on Delivery',
+    'Letter of Credit (LC)',
+    'Other'
+  ];
+
   const DEFAULT_SETTINGS = {
     brandName: 'IKAN',
     officeName: 'IKAN Office',
@@ -296,6 +313,8 @@
         { id: 'prod-6', brand: 'AquaMix', category: 'Sealer', name: "AquaMix Enrich'N'Seal", sku: 'AM-ENS-01', description: 'Color-enhancing penetrating sealer for tumbled marble, travertine, slate & unpolished stone.', docs: [{ id: 'doc-6', type: 'TDS', name: 'Enrich N Seal TDS.pdf', url: '' }] }
       ],
       chats: { adil: [], ajay: [], jenny: [] },
+      accountsChats: { adil: [], ajay: [], jenny: [] },
+      quotations: [],
       salesData: { '2025': createEmptySalesYear(), '2026': createEmptySalesYear(), '2027': createEmptySalesYear() },
       accountsUploads: [],  // Upload history + snapshots for restore
       latestSalesUpdateDate: '',
@@ -324,7 +343,9 @@
         accountsUploads: Array.isArray(p.accountsUploads) ? p.accountsUploads : [],
         pendingReports: Array.isArray(p.pendingReports) ? p.pendingReports : [],
         products: Array.isArray(p.products) && p.products.length ? p.products : base.products,
-        chats: { ...base.chats, ...(p.chats || {}) }
+        chats: { ...base.chats, ...(p.chats || {}) },
+        accountsChats: { ...base.accountsChats, ...(p.accountsChats || {}) },
+        quotations: Array.isArray(p.quotations) ? p.quotations : []
       };
       // Ensure all seed visits exist
       const seen = new Set((merged.visits || []).map(v => v.recordId));
@@ -345,42 +366,61 @@
     return STATE.employees || DEFAULT_EMPLOYEES;
   }
 
-  function upsertCustomerFromVisit(visit) {
-    if (!visit || !visit.companyName) return;
-    const key = visit.companyName.trim().toLowerCase();
+  function upsertCustomerRecord(rec) {
+    if (!rec || !rec.companyName || !String(rec.companyName).trim()) return null;
+    const comp = String(rec.companyName).trim();
+    const key = comp.toLowerCase();
     let cust = STATE.customers.find(c => c.companyName.trim().toLowerCase() === key);
+    const isNew = !cust;
     if (!cust) {
       cust = {
         id: uid('cust'),
-        companyName: visit.companyName.trim(),
-        companyType: visit.companyType || '',
+        companyName: comp,
+        companyType: (rec.companyType || '').trim(),
+        assignedTo: (rec.assignedTo || '').trim(),
         contacts: [],
         locations: [],
-        createdBy: visit.salespersonName,
-        createdDate: visit.date,
+        createdBy: rec.createdBy || rec.salespersonName || 'System',
+        createdDate: rec.date || todayIso(),
         visitCount: 0,
-        lastVisitDate: visit.date
+        lastVisitDate: rec.countVisit ? (rec.date || todayIso()) : ''
       };
       STATE.customers.push(cust);
       STATE.customers.sort((a, b) => a.companyName.localeCompare(b.companyName));
     }
-    cust.visitCount = (cust.visitCount || 0) + 1;
-    if (visit.date >= (cust.lastVisitDate || '')) cust.lastVisitDate = visit.date;
-    if (visit.companyType) cust.companyType = visit.companyType;
-    if (visit.personName) {
-      const ex = cust.contacts.find(p => p.personName.toLowerCase() === visit.personName.toLowerCase());
+    if (rec.countVisit) {
+      cust.visitCount = (cust.visitCount || 0) + 1;
+      if ((rec.date || '') >= (cust.lastVisitDate || '')) cust.lastVisitDate = rec.date || todayIso();
+    }
+    if (rec.companyType && String(rec.companyType).trim()) cust.companyType = String(rec.companyType).trim();
+    if (rec.assignedTo && String(rec.assignedTo).trim()) cust.assignedTo = String(rec.assignedTo).trim();
+    if (rec.personName && String(rec.personName).trim()) {
+      const pName = String(rec.personName).trim();
+      const ex = cust.contacts.find(p => p.personName.toLowerCase() === pName.toLowerCase());
       if (ex) {
-        if (visit.designation) ex.designation = visit.designation;
-        if (visit.contactNumber) ex.contactNumber = visit.contactNumber;
-        if (visit.emailId) ex.emailId = visit.emailId;
+        if (rec.designation) ex.designation = String(rec.designation).trim();
+        if (rec.contactNumber) ex.contactNumber = String(rec.contactNumber).trim();
+        if (rec.emailId) ex.emailId = String(rec.emailId).trim();
       } else {
-        cust.contacts.push({ personName: visit.personName, designation: visit.designation || '', countryCode: visit.countryCode || '+971', contactNumber: visit.contactNumber || '', emailId: visit.emailId || '' });
+        cust.contacts.push({
+          personName: pName,
+          designation: String(rec.designation || '').trim(),
+          countryCode: String(rec.countryCode || '+971').trim() || '+971',
+          contactNumber: String(rec.contactNumber || '').trim(),
+          emailId: String(rec.emailId || '').trim()
+        });
       }
     }
-    if (visit.latitude && visit.longitude) {
-      const near = cust.locations.some(l => distanceMetres(Number(l.lat), Number(l.lng), Number(visit.latitude), Number(visit.longitude)) < 120);
-      if (!near) cust.locations.push({ lat: visit.latitude, lng: visit.longitude, label: visit.companyName });
+    if (rec.latitude && rec.longitude) {
+      const near = cust.locations.some(l => distanceMetres(Number(l.lat), Number(l.lng), Number(rec.latitude), Number(rec.longitude)) < 120);
+      if (!near) cust.locations.push({ lat: rec.latitude, lng: rec.longitude, label: comp });
     }
+    return { cust, isNew };
+  }
+
+  function upsertCustomerFromVisit(visit) {
+    if (!visit || !visit.companyName) return;
+    return upsertCustomerRecord({ ...visit, assignedTo: visit.salespersonId || '', countVisit: true });
   }
 
   let DEMO_MODE = false;
@@ -451,7 +491,8 @@
         const d = json.data;
         const sig = [
           (d.visits || []).length, (d.attendance || []).length, (d.leaveRequests || []).length,
-          (d.tasks || []).length, (d.accountsUploads || []).length, d.latestSalesUpdateDate || ''
+          (d.tasks || []).length, (d.accountsUploads || []).length, (d.quotations || []).length,
+          (d.customers || []).length, d.latestSalesUpdateDate || ''
         ].join('|');
         const changed = sig !== LAST_SIG;
         LAST_SIG = sig;
@@ -459,7 +500,10 @@
         STATE.lastSyncError = '';
         Object.assign(STATE, d, {
           settings: { ...DEFAULT_SETTINGS, ...(STATE.settings || {}), ...(d.settings || {}) },
-          passwords: { ...DEFAULT_PASSWORDS, ...(STATE.passwords || {}), ...(d.passwords || {}) }
+          passwords: { ...DEFAULT_PASSWORDS, ...(STATE.passwords || {}), ...(d.passwords || {}) },
+          chats: { adil: [], ajay: [], jenny: [], ...(STATE.chats || {}), ...(d.chats || {}) },
+          accountsChats: { adil: [], ajay: [], jenny: [], ...(STATE.accountsChats || {}), ...(d.accountsChats || {}) },
+          quotations: Array.isArray(d.quotations) ? d.quotations : (STATE.quotations || [])
         });
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE)); } catch {}
         const tag = document.activeElement && document.activeElement.tagName;
@@ -861,14 +905,14 @@
   }
 
   global.IKAN_DATA = {
-    PORTAL_MODE, ASSETS, MANAGEMENT_USERS, ACCOUNTS_USERS, MONTHS, MONTHS_FULL, NON_PHYSICAL_TYPES,
+    PORTAL_MODE, ASSETS, MANAGEMENT_USERS, ACCOUNTS_USERS, MONTHS, MONTHS_FULL, NON_PHYSICAL_TYPES, PAYMENT_TERMS,
     getState: () => STATE,
     isDemoMode: () => DEMO_MODE,
     enterDemoMode, exitDemoMode,
     getActiveEmployees, getAllEmployees,
     saveState, pushSyncPayload, pullSyncPayload,
     authenticate, saveSession, loadSession,
-    upsertCustomerFromVisit, createEmptySalesYear, createEmptySalesRec,
+    upsertCustomerRecord, upsertCustomerFromVisit, createEmptySalesYear, createEmptySalesRec,
     todayIso, nowTimeHm, nowTimeHms, fmtDate, fmtDateFull, fmtAed, fmtNum, esc, uid,
     calcLateMinutes, minsBetween, fmtDuration, fmtLate, distanceMetres, calendarDays, classifyChannel,
     getTodayAttendance, computeAttendanceSummary, getEmployeeStatus, getLeaveSummary, getSalesMetrics,
