@@ -142,7 +142,6 @@
       <!-- Row 2: Single Unified Row of Sales Team Live Cards (Click ANY person to open their Complete Full Page right here!) -->
       <div class="between mb-12">
         <div><h2>Sales Team Live Cards</h2><small>Click any salesperson card to view ALL their details (Map, Travel Log, Attendance, Sales, Visits, Leave, Tasks &amp; Chat) on one page</small></div>
-        <button type="button" class="btn-sm" onclick="IKAN_APP.nav('products')">Products &amp; TDS</button>
       </div>
       <div class="grid-3 mb-16">
         ${empSnapshots.map(({ emp, status, att, sum, mToday, sales }) => `
