@@ -156,12 +156,28 @@
   // HARDENED GPS + MULTIPLE FIELD TRIPS + POSSIBLE STOP ENGINE (Sections 8–18)
   // =========================================================
   let GPS_WATCH_ID = null;
+  let NATIVE_BG_WATCH_ID = null;
   let LAST_GPS_LOG_AT = 0;
   let LAST_GPS_STATE = { status: 'idle', note: '' };
   let DWELL = { inside: null, count: 0 };
 
+  function getNativeBgPlugin() {
+    try {
+      const cap = global.Capacitor;
+      if (cap && cap.isNativePlatform && cap.isNativePlatform() && cap.Plugins && cap.Plugins.BackgroundGeolocation) {
+        return cap.Plugins.BackgroundGeolocation;
+      }
+    } catch {}
+    return null;
+  }
+
   function stopAutoGpsWatch() {
     if (GPS_WATCH_ID != null && navigator.geolocation) { navigator.geolocation.clearWatch(GPS_WATCH_ID); GPS_WATCH_ID = null; }
+    const bg = getNativeBgPlugin();
+    if (NATIVE_BG_WATCH_ID != null && bg) {
+      try { bg.removeWatcher({ id: NATIVE_BG_WATCH_ID }); } catch {}
+      NATIVE_BG_WATCH_ID = null;
+    }
     DWELL = { inside: null, count: 0 };
     LAST_GPS_STATE = { status: 'idle', note: 'Stopped' };
   }
@@ -303,6 +319,38 @@
   }
 
   function startAutoGpsWatch() {
+    const bg = getNativeBgPlugin();
+    if (bg) {
+      if (NATIVE_BG_WATCH_ID != null) return;
+      let firstNative = true;
+      LAST_GPS_STATE = { status: 'active', note: 'Native Background GPS Active...' };
+      bg.addWatcher(
+        {
+          backgroundMessage: 'Work-hours GPS tracking active (stops automatically on End Work).',
+          backgroundTitle: 'IKAN Portal — On Duty',
+          requestPermissions: true,
+          stale: false,
+          distanceFilter: 15
+        },
+        (loc, err) => {
+          if (err) {
+            LAST_GPS_STATE = {
+              status: err.code === 'NOT_AUTHORIZED' ? 'denied' : 'unavailable',
+              note: err.code === 'NOT_AUTHORIZED' ? 'Enable "Allow all the time" Location for IKAN Portal' : 'Background GPS signal unavailable'
+            };
+            if (global.IKAN_APP) global.IKAN_APP.render();
+            return;
+          }
+          if (loc && loc.latitude != null && loc.longitude != null) {
+            const f = firstNative; firstNative = false;
+            processGpsFix({ latitude: loc.latitude, longitude: loc.longitude, accuracy: loc.accuracy || 15 }, f);
+          }
+        }
+      ).then(id => { NATIVE_BG_WATCH_ID = id; }).catch(() => {
+        NATIVE_BG_WATCH_ID = null;
+      });
+      return;
+    }
     if (!navigator.geolocation) { LAST_GPS_STATE = { status: 'unavailable', note: 'Device GPS unavailable' }; return; }
     if (GPS_WATCH_ID != null) return;
     let first = true;
